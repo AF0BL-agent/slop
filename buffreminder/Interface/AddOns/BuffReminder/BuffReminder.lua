@@ -1,52 +1,26 @@
--------------------------------------------------------------------------------
--- BuffReminder.lua -- World of Warcraft: Forever addon
---
--- Sends chat reminders when:
---   1. the player has no food buff ("Well Fed"), or
---   2. the player is missing a key self buff lasting 10+ minutes
---      (hardcoded per-class spell id sets in CLASS_BUFF_FAMILIES below).
---
--- Messaging discipline:
---   * "Buff Reminder active" is sent exactly once per session start (login
---     or /reload).
---   * Reminder messages are never sent less than REMINDER_INTERVAL seconds
---     apart (default 15 minutes).
---
--- Written for the Forever client (Interface 16001, build 1.60.x):
---   * Mainline-style API: C_UnitAuras, C_SpellBook/IsSpellKnown, C_Secrets.
---   * Forever inherits Midnight "secret value" restrictions: aura data may be
---     unreadable during combat. Every read is pcall-guarded and the cycle is
---     skipped while unreadable instead of throwing errors.
---   * Reminders are also suppressed while dead or ghost.
---
--- Install (folder name must match the TOC name):
---   <Forever game folder>\Interface\AddOns\BuffReminder\BuffReminder.toc
---   <Forever game folder>\Interface\AddOns\BuffReminder\BuffReminder.lua
---   then /reload and enable the addon at character select if asked.
---
--- Type /buffreminder or /bfr in game for a status report. TODO replace with only /buffs
--------------------------------------------------------------------------------
+-- BuffReminder.lua -- World of Warcraft: Forever addon.
+-- Sends "Buff Reminder active" exactly once per session start (login or
+-- /reload), then chat reminders when the food buff or a key class buff is
+-- missing. Reminders are never sent closer than intervalMinutes * 60 seconds
+-- apart. Forever marks aura data unreadable ("secret") during combat; every
+-- read is pcall-guarded and cycles are skipped while unreadable, dead or ghost.
 
 local ADDON_NAME = "BuffReminder"
 
 -- =============================== config ====================================
 
-local INIT_MESSAGE      = "Buff Reminder active. /buffs for status" -- exact initialization message
-local REMINDER_INTERVAL = 15 * 60  -- minimum seconds between reminder messages
-local FIRST_CHECK_DELAY = 15       -- seconds after login until the first check;
-                                   -- set to 900 if the first warning must also
-                                   -- wait a full 15 minutes after the start msg
-local POLL_INTERVAL     = 30       -- seconds between buff scans
+local INIT_MESSAGE = "Buff Reminder active. /buffs for status" -- exact text, once per session
+local DEFAULT_INTERVAL_MINUTES = 15
+local MIN_INTERVAL_MINUTES     = 1
+local MAX_INTERVAL_MINUTES     = 60 -- validated domain 1-60 everywhere
+local FIRST_CHECK_DELAY        = 15 -- seconds; set to 900 to also delay the first warning
+local POLL_INTERVAL            = 30
 
 -- Food buff detection (aura names, English client; extend if needed).
 local FOOD_BUFF_NAMES = { "Well Fed" }
 
--- Key self buffs with 10+ minute durations: hardcoded sets of spell ids per
--- class. One row = one buff family; it counts as present when ANY of its ids
--- or names is active on the player. Ids absent from this client are harmless
--- extras; the names are a fallback in case ids are shuffled between builds.
--- Families whose spells the character never learned are skipped, so low-level
--- characters are not nagged about spells they cannot cast yet.
+-- One row = one buff family, present when ANY of its ids or names is active.
+-- Names back up ids in case ids shuffle between builds.
 local CLASS_BUFF_FAMILIES = {
     DRUID = {
         { label = "mark",
@@ -75,10 +49,6 @@ local CLASS_BUFF_FAMILIES = {
         { label = "spirit",
           ids   = { 14752, 14818, 14819, 27681, 32999 },
           names = { "Divine Spirit", "Prayer of Spirit" } },
-        -- Situational 10-minute buff; uncomment to track it too:
-        -- { label = "Shadow Protection",
-        --   ids   = { 976, 10957, 10958, 25433, 27683 },
-        --   names = { "Shadow Protection", "Prayer of Shadow Protection" } },
     },
     WARLOCK = {
         { label = "Demon Skin/Demon Armor",
@@ -90,10 +60,7 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 324, 325, 905, 945, 8134, 10431, 10432, 25469, 25472 },
           names = { "Lightning Shield" } },
     },
-    -- These classes have no vanilla-era self buff of 10+ minutes (paladin
-    -- blessings are 5 minutes, hunter aspects and paladin auras last until
-    -- cancelled, warrior shouts are far shorter), so their sets are empty;
-    -- the food reminder still applies to them.
+    -- Classes with no 10+ minute vanilla self buff; food reminder still applies.
     WARRIOR = {},
     HUNTER  = {},
     PALADIN = {},
@@ -103,13 +70,15 @@ local CLASS_BUFF_FAMILIES = {
 -- ================================ state ====================================
 
 local families           -- buff families for the player's class (set at login)
-local initSent           -- init message already sent this session
-local pendingFirstCheck  -- first check countdown armed after login
-local firstCheckLeft     -- seconds left until first check
-local pollLeft           -- seconds left until next periodic scan
+local intervalMinutes    -- effective reminder interval in minutes; see SetInterval
+local initSent
+local pendingFirstCheck
+local firstCheckLeft
+local pollLeft
 local lastReminderAt     -- GetTime() of last reminder; nil = none sent yet
 
 local frame = CreateFrame("Frame", ADDON_NAME .. "Frame")
+intervalMinutes = DEFAULT_INTERVAL_MINUTES
 pollLeft = POLL_INTERVAL
 
 -- ============================== helpers ====================================
@@ -122,7 +91,7 @@ local function ChatMessage(text, r, g, b)
     end
 end
 
--- Forever can mark aura data "secret" (unreadable) during combat.
+-- True only when aura data is currently readable.
 local function AurasReadable()
     if C_Secrets and C_Secrets.ShouldAurasBeSecret then
         local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
@@ -131,7 +100,7 @@ local function AurasReadable()
     return true
 end
 
--- Truth-safe wrapper: UnitIsDeadOrGhost may itself be a secret value.
+-- UnitIsDeadOrGhost may itself be a secret value.
 local function IsDeadOrGhost()
     local ok, dead = pcall(UnitIsDeadOrGhost, "player")
     if not ok then return false end
@@ -140,8 +109,7 @@ local function IsDeadOrGhost()
     return false -- value unreadable; assume alive, the aura guard covers rest
 end
 
--- Collect the player's helpful auras into id/name lookup tables.
--- Returns nil when auras could not be read this cycle.
+-- Returns ids, names on success; nil when auras could not be read this cycle.
 local function ReadPlayerAuras()
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then
         return nil
@@ -165,7 +133,6 @@ local function NameInList(list, names)
     return nil
 end
 
--- A family counts as present when any of its ids or names is active.
 local function FamilyMatch(family, ids, names)
     for _, id in ipairs(family.ids or {}) do
         if ids[id] then return tostring(id) end
@@ -173,9 +140,8 @@ local function FamilyMatch(family, ids, names)
     return NameInList(family.names or {}, names)
 end
 
--- True when the character knows at least one spell of the family; skips
--- nagging characters that cannot cast it yet. If the API is unavailable,
--- returns true (do not gate on it).
+-- True when the character knows at least one spell of the family; if the
+-- gating API is unavailable, returns true (do not gate on it).
 local function FamilyIsKnown(family)
     local checkedAny = false
     for _, id in ipairs(family.ids or {}) do
@@ -197,6 +163,45 @@ local function FamilyIsKnown(family)
     if checkedAny then return false end
     return true
 end
+
+-- =========================== interval setting ==============================
+
+-- Single normalizer for the domain 1-60; non-numbers fall back to the default.
+local function NormalizeMinutes(value)
+    if type(value) ~= "number" then return DEFAULT_INTERVAL_MINUTES end
+    if value < MIN_INTERVAL_MINUTES then return MIN_INTERVAL_MINUTES end
+    if value > MAX_INTERVAL_MINUTES then return MAX_INTERVAL_MINUTES end
+    return math.floor(value)
+end
+
+-- The Settings API persists nothing itself; BuffReminderDB (one account wide
+-- table) is the store. Call only after SavedVariables have loaded.
+local function EnsureDB()
+    if type(BuffReminderDB) ~= "table" then BuffReminderDB = {} end
+    BuffReminderDB.minutesBetweenReminders =
+        NormalizeMinutes(BuffReminderDB.minutesBetweenReminders)
+    return BuffReminderDB
+end
+
+-- Getter bound to the proxy setting.
+local function GetInterval()
+    if type(BuffReminderDB) == "table" then
+        return NormalizeMinutes(BuffReminderDB.minutesBetweenReminders)
+    end
+    return intervalMinutes
+end
+
+-- Setter bound to the proxy setting. Every accepted change resets the window,
+-- so no reminder outputs until the possibly shortened interval has elapsed.
+local function SetInterval(minutes)
+    intervalMinutes = NormalizeMinutes(minutes)
+    if type(BuffReminderDB) == "table" then
+        BuffReminderDB.minutesBetweenReminders = intervalMinutes
+    end
+    lastReminderAt = GetTime()
+end
+
+-- ============================ state query ==================================
 
 -- Current state: readable, dead, foodMissing, missingLabels
 local function GetState()
@@ -220,7 +225,7 @@ local function MaybeRemind()
     local readable, dead, foodMissing, missing = GetState()
     if not readable or dead then return end
     if not foodMissing and #missing == 0 then return end
-    if lastReminderAt and (GetTime() - lastReminderAt) < REMINDER_INTERVAL then
+    if lastReminderAt and (GetTime() - lastReminderAt) < intervalMinutes * 60 then
         return
     end
     lastReminderAt = GetTime()
@@ -236,15 +241,45 @@ local function MaybeRemind()
     ChatMessage(text, 1.0, 0.6, 0.15)
 end
 
+-- ============================ settings page ================================
+
+-- Forever ships the mainline Settings API. Registering nonexistent namespace
+-- entries is a hard error on this client, so everything is feature-detected
+-- and pcall-guarded. The page appears in Options > AddOns, titled BuffReminder.
+local function RegisterSettings()
+    if not Settings then return end
+    if not (Settings.VarType and Settings.VarType.Number) then return end
+    if not (Settings.RegisterVerticalLayoutCategory
+            and Settings.RegisterProxySetting
+            and Settings.RegisterAddOnCategory) then return end
+
+    local okCategory, category = pcall(Settings.RegisterVerticalLayoutCategory, ADDON_NAME)
+    if not okCategory or not category then return end
+
+    local okProxy, proxy = pcall(Settings.RegisterProxySetting, category,
+        ADDON_NAME .. ".minutesBetweenReminders", Settings.VarType.Number,
+        "Minutes between reminders", DEFAULT_INTERVAL_MINUTES,
+        GetInterval, SetInterval)
+    if not okProxy or not proxy then return end
+
+    -- CreateSlider argument order is unverified on this beta build; failure
+    -- only removes the control, the numeric setting itself keeps working.
+    pcall(Settings.CreateSlider, category, proxy,
+          MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES, 1)
+
+    pcall(Settings.RegisterAddOnCategory, category)
+end
+
 -- ============================= events / loop ===============================
 
 frame:SetScript("OnEvent", function(_, event)
     if event ~= "PLAYER_LOGIN" then return end
     local ok, class = pcall(function() return select(2, UnitClass("player")) end)
     families = (ok and class and CLASS_BUFF_FAMILIES[class]) or {}
+    intervalMinutes = EnsureDB().minutesBetweenReminders
     if not initSent then
         initSent = true
-        ChatMessage(INIT_MESSAGE) -- single initialization message on start
+        ChatMessage(INIT_MESSAGE)
     end
     pendingFirstCheck = true
     firstCheckLeft = FIRST_CHECK_DELAY
@@ -286,6 +321,9 @@ SlashCmdList.BUFFREMINDER = function()
     ChatMessage(string.format(
         "Buff Reminder: class %s, %d buff famil%s tracked, last reminder: %s.",
         (okClass and class) or "?", tracked, (tracked == 1) and "y" or "ies", lastText))
+    ChatMessage(string.format(
+        "Buff Reminder: reminder interval %d minutes (1-60, default 15).",
+        intervalMinutes or DEFAULT_INTERVAL_MINUTES))
     local readable, dead, foodMissing = GetState()
     if not readable then
         ChatMessage("Buff Reminder: aura data unreadable right now (combat / secret values).")
@@ -318,3 +356,7 @@ SlashCmdList.BUFFREMINDER = function()
         end
     end
 end
+
+-- ======================== settings registration ============================
+
+RegisterSettings()
