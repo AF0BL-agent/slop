@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: Buff Reminder
+## Notes: Chat reminders for missing food buff and key class buffs
+## Version: 1.0.0
+## License: All rights reserved
+BuffReminder.lua
