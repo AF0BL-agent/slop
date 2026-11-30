@@ -1,5 +1,5 @@
 ```
-cp -ri Interface /gameroot
+cp -ri AddOns /gameroot/Interface
 ```
 
 Sends a chat message every fifteen minutes if:

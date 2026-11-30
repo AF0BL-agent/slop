@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: SwingBlinker
+## Notes: Blinks the stock swing timer backgrounds red while auto attacks are off in combat for non-caster, non-healer characters.
+SwingBlinker.lua
