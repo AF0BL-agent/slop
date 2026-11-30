@@ -1,6 +1,6 @@
 local MaximumPlayerLevel = 60
 
-local LvlInstances = {
+local LevelCheckInstances = {
     { abbreviation = "RFC", name = "Ragefire Chasm", finalBossName = "Bazzalan", finalBossLevel = 16, aliases = { "rfc", "ragefire" } },
     { abbreviation = "WC", name = "Wailing Caverns", finalBossName = "Mutanus the Devourer", finalBossLevel = 22, aliases = { "wc", "wailing" } },
     { abbreviation = "VC", name = "The Deadmines", finalBossName = "Edwin VanCleef", finalBossLevel = 21, aliases = { "vc", "dm", "deadmines" } },
@@ -23,19 +23,19 @@ local LvlInstances = {
     { abbreviation = "DMN", name = "Dire Maul: North", finalBossName = "King Gordok", finalBossLevel = 62, aliases = { "dmn" } },
     { abbreviation = "DMW", name = "Dire Maul: West", finalBossName = "Prince Tortheldrin", finalBossLevel = 61, aliases = { "dmw" } },
     { abbreviation = "LBRS", name = "Lower Blackrock Spire", finalBossName = "Overlord Wyrmthalak", finalBossLevel = 60, aliases = { "lbrs" } },
-    { abbreviation = "UBRS", name = "Upper Blackrock Spire", finalBossName = "General Drakkisath", aliases = { "ubrs" } },
+    { abbreviation = "UBRS", name = "Upper Blackrock Spire", finalBossName = "General Drakkisath", finalBossLevel = 62, aliases = { "ubrs" } },
     { abbreviation = "Scholo", name = "Scholomance", finalBossName = "Darkmaster Gandling", finalBossLevel = 61, aliases = { "scholo" } },
     { abbreviation = "Strat Main", name = "Stratholme: Main Gate", finalBossName = "Balnazzar", finalBossLevel = 62, aliases = { "stratmaingate", "stratlive" } },
     { abbreviation = "Strat UD", name = "Stratholme: Service Gate", finalBossName = "Baron Rivendare", finalBossLevel = 62, aliases = { "stratservicegate", "stratud" } },
     { abbreviation = "HoT", name = "The Hall of Thanes", finalBossName = "Durgen Dirgehammer", finalBossLevel = 16, aliases = { "hot", "hallofthanes", "thanes" } },
     { abbreviation = "RoL", name = "Ruins of Lordaeron", finalBossName = "Rath'mael", finalBossLevel = 20, aliases = { "rol", "ruins", "lordaeron" } },
     { abbreviation = "ESW", name = "Excavation Site: Wetlands", finalBossName = "Relic Guardian", finalBossLevel = 31, aliases = { "esw", "excavation", "wetlands" } },
-    { abbreviation = "CoD", name = "City of Dalaran", finalBossName = "Shade of the Archmage", aliases = { "cod", "dalaran" } },
+    { abbreviation = "CoD", name = "City of Dalaran", finalBossName = "Shade of the Archmage", finalBossLevel = 33, aliases = { "cod", "dalaran" } },
     { abbreviation = "TDC", name = "The Drowned City", finalBossName = "Min'loth the Serpent", aliases = { "tdc", "drowned" } },
-    { abbreviation = "KS", name = "Krol'dok Stronghold", aliases = { "kroldok" } },
-    { abbreviation = "AP", name = "Alcaz Prison", aliases = { "alcaz" } },
-    { abbreviation = "BMH", name = "Blackmaw Hold", aliases = { "blackmaw", "bmh" } },
-    { abbreviation = "Shapers", name = "Shaper's Terrace", finalBossName = "Nanaya", aliases = { "shapers", "shaper", "terrace" } },
+    { abbreviation = "KS", name = "Krol'dok Stronghold", finalBossName = "Overlord Mugg", finalBossLevel = 45, aliases = { "kroldok", "mugg" } },
+    { abbreviation = "AP", name = "Alcaz Prison", finalBossName = "Blazeroar", finalBossLevel = 53, aliases = { "alcaz", "blazeroar" } },
+    { abbreviation = "BMH", name = "Blackmaw Hold", finalBossName = "Varrox Bleakhoof", finalBossLevel = 60, aliases = { "blackmaw", "bmh", "varrox" } },
+    { abbreviation = "Shapers", name = "Shaper's Terrace", finalBossName = "Nanaya", finalBossLevel = 62, aliases = { "shapers", "shaper", "terrace" } },
     { abbreviation = "MC", name = "Molten Core", finalBossName = "Ragnaros", aliases = { "mc", "moltencore" } },
     { abbreviation = "BWL", name = "Blackwing Lair", finalBossName = "Nefarian", aliases = { "bwl", "blackwing" } },
     { abbreviation = "ZG", name = "Zul'Gurub", finalBossName = "Hakkar", aliases = { "zg" } },
@@ -58,7 +58,7 @@ end
 
 local ExactAliasMatches = {}
 
-for _, instance in ipairs(LvlInstances) do
+for _, instance in ipairs(LevelCheckInstances) do
     instance.matchAliases = { NormalizeIdentifier(instance.name) }
     for _, alias in ipairs(instance.aliases) do
         table.insert(instance.matchAliases, alias)
@@ -75,16 +75,16 @@ end
 
 local function DescribeInstance(instance)
     if instance.minimumEntryLevel then
-        return instance.abbreviation .. " " .. instance.minimumEntryLevel .. "+ (no final boss)"
+        return instance.abbreviation .. " suggest L" .. instance.minimumEntryLevel .. "+"
     end
     if not instance.finalBossName then
-        return instance.abbreviation .. " (final boss unconfirmed)"
+        return instance.abbreviation .. " final boss unconfirmed"
     end
     if not instance.finalBossLevel then
-        return instance.abbreviation .. " (" .. instance.finalBossName .. ", level unconfirmed)"
+        return instance.abbreviation .. " boss: " .. instance.finalBossName .. ", level unconfirmed"
     end
-    local recommendedLevel = instance.finalBossLevel >= 65 and MaximumPlayerLevel or instance.finalBossLevel - 4
-    return instance.abbreviation .. " " .. recommendedLevel .. "+ (" .. instance.finalBossName .. ", L" .. instance.finalBossLevel .. ")"
+    local suggestedLevel = math.min(instance.finalBossLevel - 4, MaximumPlayerLevel)
+    return instance.abbreviation .. " boss: " .. instance.finalBossName .. " L" .. instance.finalBossLevel .. ", suggest L" .. suggestedLevel .. (suggestedLevel < MaximumPlayerLevel and "+" or "")
 end
 
 local function FindMatchingInstances(normalizedQuery)
@@ -93,7 +93,7 @@ local function FindMatchingInstances(normalizedQuery)
         return exactMatches
     end
     local partialMatches = {}
-    for _, instance in ipairs(LvlInstances) do
+    for _, instance in ipairs(LevelCheckInstances) do
         for _, alias in ipairs(instance.matchAliases) do
             if string.find(alias, normalizedQuery, 1, true) then
                 table.insert(partialMatches, instance)
@@ -109,13 +109,15 @@ local function WhisperLines(lines)
     for _, line in ipairs(lines) do
         local messageSent = pcall(SendChatMessage, line, "WHISPER", nil, playerName)
         if not messageSent then
-            DEFAULT_CHAT_FRAME:AddMessage("Lvl: " .. line)
+            DEFAULT_CHAT_FRAME:AddMessage("LevelCheck: " .. line)
         end
     end
 end
 
-SLASH_LVL1 = "/lvl"
-SlashCmdList["LVL"] = function(message)
+SLASH_LEVELCHECK1 = "/levelcheck"
+SLASH_LEVELCHECK2 = "/level"
+SLASH_LEVELCHECK3 = "/lvl"
+SlashCmdList["LEVELCHECK"] = function(message)
     local rawQuery = message or ""
     local normalizedQuery = NormalizeIdentifier(rawQuery)
     if #normalizedQuery < 2 then
@@ -125,7 +127,7 @@ SlashCmdList["LVL"] = function(message)
     local matchingInstances = FindMatchingInstances(normalizedQuery)
     if #matchingInstances == 0 then
         local echoedQuery = #rawQuery > 60 and rawQuery:sub(1, 60) .. "..." or rawQuery
-        WhisperLines({ "Lvl: nothing matches " .. echoedQuery .. " - try a shorter piece of the name, e.g. /lvl shadowfang" })
+        WhisperLines({ "LevelCheck: nothing matches " .. echoedQuery .. " - try a shorter piece of the name, e.g. /lvl shadowfang" })
         return
     end
     local resultLines = {}
