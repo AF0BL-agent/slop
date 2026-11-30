@@ -1,0 +1,4 @@
+codeComments:humanOwned,humanResponsible,noTouch,noWrite
+keepWorkingUntilSimplest:drop,dedupe,shorten
+names:trivialConcise,nontrivialMeaningful
+contributing:viaPullRequest
