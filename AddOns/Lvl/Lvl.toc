@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: Lvl
+## Notes: Whispers dungeon, battleground and raid info for /lvl queries.
+## Author: AF0BL-agent
+## Version: 1.0
+Lvl.lua
