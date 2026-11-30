@@ -1,26 +1,20 @@
--- BuffReminder.lua -- World of Warcraft: Forever addon.
--- Sends "Buff Reminder active" exactly once per session start (login or
--- /reload), then chat reminders when the food buff or a key class buff is
--- missing. Reminders are never sent closer than intervalMinutes * 60 seconds
--- apart. Forever marks aura data unreadable ("secret") during combat; every
--- read is pcall-guarded and cycles are skipped while unreadable, dead or ghost.
-
 local ADDON_NAME = "BuffReminder"
 
--- =============================== config ====================================
-
-local INIT_MESSAGE = "Buff Reminder active. /buffs for status" -- exact text, once per session
+local STARTUP_MESSAGE = "Buff Reminder active. /buffs for status"
 local DEFAULT_INTERVAL_MINUTES = 15
-local MIN_INTERVAL_MINUTES     = 1
-local MAX_INTERVAL_MINUTES     = 60 -- validated domain 1-60 everywhere
-local FIRST_CHECK_DELAY        = 15 -- seconds; set to 900 to also delay the first warning
-local POLL_INTERVAL            = 30
+local MIN_INTERVAL_MINUTES = 1
+local MAX_INTERVAL_MINUTES = 60
+local FIRST_CHECK_DELAY_SECONDS = 15
+local POLL_INTERVAL_SECONDS = 30
 
--- Food buff detection (aura names, English client; extend if needed).
+local READOUT_FORMAT = "%dm"
+local READOUT_FONT_TEMPLATE = "GameFontHighlightSmall"
+local READOUT_LAYER = "OVERLAY"
+local READOUT_GAP_PIXELS = 6
+local READOUT_OFFSET_Y_PIXELS = 1
+
 local FOOD_BUFF_NAMES = { "Well Fed" }
 
--- One row = one buff family, present when ANY of its ids or names is active.
--- Names back up ids in case ids shuffle between builds.
 local CLASS_BUFF_FAMILIES = {
     DRUID = {
         { label = "mark",
@@ -60,113 +54,98 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 324, 325, 905, 945, 8134, 10431, 10432, 25469, 25472 },
           names = { "Lightning Shield" } },
     },
-    -- Classes with no 10+ minute vanilla self buff; food reminder still applies.
     WARRIOR = {},
     HUNTER  = {},
     PALADIN = {},
     ROGUE   = {},
 }
 
--- ================================ state ====================================
-
-local families           -- buff families for the player's class (set at login)
-local intervalMinutes    -- effective reminder interval in minutes; see SetInterval
+local classFamilies
+local intervalMinutes
 local initSent
 local pendingFirstCheck
 local firstCheckLeft
 local pollLeft
-local lastReminderAt     -- GetTime() of last reminder; nil = none sent yet
+local lastReminderAt
 
 local frame = CreateFrame("Frame", ADDON_NAME .. "Frame")
 intervalMinutes = DEFAULT_INTERVAL_MINUTES
-pollLeft = POLL_INTERVAL
+pollLeft = POLL_INTERVAL_SECONDS
 
--- ============================== helpers ====================================
-
-local function ChatMessage(text, r, g, b)
+local function ChatMessage(text, red, green, blue)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-        DEFAULT_CHAT_FRAME:AddMessage(text, r, g, b)
+        DEFAULT_CHAT_FRAME:AddMessage(text, red, green, blue)
     else
         print(text)
     end
 end
 
--- True only when aura data is currently readable.
 local function AurasReadable()
     if C_Secrets and C_Secrets.ShouldAurasBeSecret then
-        local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
-        if ok and secret then return false end
+        local readable, isSecret = pcall(C_Secrets.ShouldAurasBeSecret)
+        if readable and isSecret then return false end
     end
     return true
 end
 
--- UnitIsDeadOrGhost may itself be a secret value.
 local function IsDeadOrGhost()
-    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
-    if not ok then return false end
-    local okTest, result = pcall(function() return dead and true or false end)
-    if okTest then return result end
-    return false -- value unreadable; assume alive, the aura guard covers rest
+    local readable, isDead = pcall(UnitIsDeadOrGhost, "player")
+    if not readable then return false end
+    local booleanReadable, isDeadBoolean = pcall(function() return isDead and true or false end)
+    if booleanReadable then return isDeadBoolean end
+    return false
 end
 
--- Returns ids, names on success; nil when auras could not be read this cycle.
 local function ReadPlayerAuras()
-    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then
-        return nil
-    end
-    local ids, names = {}, {}
-    for i = 1, 40 do
-        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-        if not ok then return nil end
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    local auraIds, auraNames = {}, {}
+    for auraIndex = 1, 40 do
+        local readable, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", auraIndex, "HELPFUL")
+        if not readable then return nil end
         if not aura then break end
-        local sid = aura.spellId or aura.spellID
-        if sid then ids[sid] = true end
-        if aura.name then names[aura.name] = true end
+        local spellId = aura.spellId or aura.spellID
+        if spellId then auraIds[spellId] = true end
+        if aura.name then auraNames[aura.name] = true end
     end
-    return ids, names
+    return auraIds, auraNames
 end
 
-local function NameInList(list, names)
-    for _, n in ipairs(list) do
-        if names[n] then return n end
+local function FindActiveName(wantedNames, activeNames)
+    for _, wantedName in ipairs(wantedNames) do
+        if activeNames[wantedName] then return wantedName end
     end
     return nil
 end
 
-local function FamilyMatch(family, ids, names)
-    for _, id in ipairs(family.ids or {}) do
-        if ids[id] then return tostring(id) end
+local function FamilyMatch(family, activeAuraIds, activeAuraNames)
+    for _, spellId in ipairs(family.ids or {}) do
+        if activeAuraIds[spellId] then return tostring(spellId) end
     end
-    return NameInList(family.names or {}, names)
+    return FindActiveName(family.names or {}, activeAuraNames)
 end
 
--- True when the character knows at least one spell of the family; if the
--- gating API is unavailable, returns true (do not gate on it).
 local function FamilyIsKnown(family)
-    local checkedAny = false
-    for _, id in ipairs(family.ids or {}) do
+    local checkedAnySpell = false
+    for _, spellId in ipairs(family.ids or {}) do
         if C_SpellBook and C_SpellBook.IsSpellKnown then
-            local ok, known = pcall(C_SpellBook.IsSpellKnown, id)
-            if ok then
-                checkedAny = true
+            local readable, known = pcall(C_SpellBook.IsSpellKnown, spellId)
+            if readable then
+                checkedAnySpell = true
                 if known then return true end
             end
         end
         if IsSpellKnown then
-            local ok, known = pcall(IsSpellKnown, id)
-            if ok then
-                checkedAny = true
+            local readable, known = pcall(IsSpellKnown, spellId)
+            if readable then
+                checkedAnySpell = true
                 if known then return true end
             end
         end
     end
-    if checkedAny then return false end
+    if checkedAnySpell then return false end
     return true
 end
 
--- =========================== interval setting ==============================
-
--- Single normalizer for the domain 1-60; non-numbers fall back to the default.
 local function NormalizeMinutes(value)
     if type(value) ~= "number" then return DEFAULT_INTERVAL_MINUTES end
     if value < MIN_INTERVAL_MINUTES then return MIN_INTERVAL_MINUTES end
@@ -174,8 +153,6 @@ local function NormalizeMinutes(value)
     return math.floor(value)
 end
 
--- The Settings API persists nothing itself; BuffReminderDB (one account wide
--- table) is the store. Call only after SavedVariables have loaded.
 local function EnsureDB()
     if type(BuffReminderDB) ~= "table" then BuffReminderDB = {} end
     BuffReminderDB.minutesBetweenReminders =
@@ -183,7 +160,6 @@ local function EnsureDB()
     return BuffReminderDB
 end
 
--- Getter bound to the proxy setting.
 local function GetInterval()
     if type(BuffReminderDB) == "table" then
         return NormalizeMinutes(BuffReminderDB.minutesBetweenReminders)
@@ -191,8 +167,6 @@ local function GetInterval()
     return intervalMinutes
 end
 
--- Setter bound to the proxy setting. Every accepted change resets the window,
--- so no reminder outputs until the possibly shortened interval has elapsed.
 local function SetInterval(minutes)
     intervalMinutes = NormalizeMinutes(minutes)
     if type(BuffReminderDB) == "table" then
@@ -201,51 +175,87 @@ local function SetInterval(minutes)
     lastReminderAt = GetTime()
 end
 
--- ============================ state query ==================================
-
--- Current state: readable, dead, foodMissing, missingLabels
 local function GetState()
     if IsDeadOrGhost() then return true, true, false, {} end
     if not AurasReadable() then return false end
-    local okScan, ids, names = pcall(ReadPlayerAuras)
-    if not okScan or not ids then return false end
-    local missing = {}
-    local foodMissing = (NameInList(FOOD_BUFF_NAMES, names) == nil)
-    for _, family in ipairs(families or {}) do
-        if FamilyIsKnown(family) and not FamilyMatch(family, ids, names) then
-            table.insert(missing, family.label)
+    local aurasReadable, activeAuraIds, activeAuraNames = pcall(ReadPlayerAuras)
+    if not aurasReadable or not activeAuraIds then return false end
+    local missingFamilyLabels = {}
+    local foodMissing = (FindActiveName(FOOD_BUFF_NAMES, activeAuraNames) == nil)
+    for _, family in ipairs(classFamilies or {}) do
+        if FamilyIsKnown(family) and not FamilyMatch(family, activeAuraIds, activeAuraNames) then
+            table.insert(missingFamilyLabels, family.label)
         end
     end
-    return true, false, foodMissing, missing
+    return true, false, foodMissing, missingFamilyLabels
 end
-
--- ============================== reminders ==================================
 
 local function MaybeRemind()
-    local readable, dead, foodMissing, missing = GetState()
+    local readable, dead, foodMissing, missingFamilyLabels = GetState()
     if not readable or dead then return end
-    if not foodMissing and #missing == 0 then return end
-    if lastReminderAt and (GetTime() - lastReminderAt) < intervalMinutes * 60 then
-        return
-    end
+    if not foodMissing and #missingFamilyLabels == 0 then return end
+    if lastReminderAt and (GetTime() - lastReminderAt) < intervalMinutes * 60 then return end
     lastReminderAt = GetTime()
-    local text
-    if foodMissing and #missing > 0 then
-        text = "You're missing food buff + "
-               .. table.concat(missing, " + ")
+    local reminderText
+    if foodMissing and #missingFamilyLabels > 0 then
+        reminderText = "You're missing food buff + " .. table.concat(missingFamilyLabels, " + ")
     elseif foodMissing then
-        text = "You're missing food buff"
+        reminderText = "You're missing food buff"
     else
-        text = "You're well fed but missing " .. table.concat(missing, " + ")
+        reminderText = "You're well fed but missing " .. table.concat(missingFamilyLabels, " + ")
     end
-    ChatMessage(text, 1.0, 0.6, 0.15)
+    ChatMessage(reminderText, 1.0, 0.6, 0.15)
 end
 
--- ============================ settings page ================================
+local function FormatMinutes(minutes)
+    return string.format(READOUT_FORMAT, NormalizeMinutes(minutes))
+end
 
--- Forever ships the mainline Settings API. Registering nonexistent namespace
--- entries is a hard error on this client, so everything is feature-detected
--- and pcall-guarded. The page appears in Options > AddOns, titled BuffReminder.
+local function AddSliderValueReadout(sliderControl, settingVariable)
+    if not sliderControl or not sliderControl.CreateFontString then return nil end
+
+    local childSlider = sliderControl.Slider
+    local hasRealChildSlider = false
+    if childSlider then
+        local typeReadable, sliderType = pcall(childSlider.GetObjectType, childSlider)
+        hasRealChildSlider = typeReadable and sliderType == "Slider"
+    end
+
+    local valueReadout = nil
+    if hasRealChildSlider then
+        local fontStringCreated, overlayFontString = pcall(childSlider.CreateFontString,
+            childSlider, nil, READOUT_LAYER, READOUT_FONT_TEMPLATE)
+        if fontStringCreated and overlayFontString then valueReadout = overlayFontString end
+    end
+    if not valueReadout then
+        local fallbackCreated, fallbackFontString = pcall(sliderControl.CreateFontString,
+            sliderControl, nil, READOUT_LAYER, READOUT_FONT_TEMPLATE)
+        if not fallbackCreated or not fallbackFontString then return nil end
+        valueReadout = fallbackFontString
+    end
+
+    local anchorTarget = hasRealChildSlider and childSlider or sliderControl
+    local anchored = pcall(valueReadout.SetPoint, valueReadout,
+        "LEFT", anchorTarget, "RIGHT", READOUT_GAP_PIXELS, READOUT_OFFSET_Y_PIXELS)
+    if not anchored then return nil end
+
+    pcall(valueReadout.SetText, valueReadout, FormatMinutes(GetInterval()))
+
+    local function UpdateValueReadout(_, value)
+        local minutes = (type(value) == "number") and value or GetInterval()
+        pcall(valueReadout.SetText, valueReadout, FormatMinutes(minutes))
+    end
+
+    if hasRealChildSlider then
+        pcall(childSlider.HookScript, childSlider, "OnValueChanged", UpdateValueReadout)
+    end
+    if Settings.SetOnValueChangedCallback then
+        pcall(Settings.SetOnValueChangedCallback, settingVariable, UpdateValueReadout)
+    end
+
+    return valueReadout
+end
+
 local function RegisterSettings()
     if not Settings then return end
     if not (Settings.VarType and Settings.VarType.Number) then return end
@@ -253,36 +263,39 @@ local function RegisterSettings()
             and Settings.RegisterProxySetting
             and Settings.RegisterAddOnCategory) then return end
 
-    local okCategory, category = pcall(Settings.RegisterVerticalLayoutCategory, ADDON_NAME)
-    if not okCategory or not category then return end
+    local categoryCreated, settingsCategory = pcall(Settings.RegisterVerticalLayoutCategory, ADDON_NAME)
+    if not categoryCreated or not settingsCategory then return end
 
-    local okProxy, proxy = pcall(Settings.RegisterProxySetting, category,
-        ADDON_NAME .. ".minutesBetweenReminders", Settings.VarType.Number,
-        "Minutes between reminders", DEFAULT_INTERVAL_MINUTES,
-        GetInterval, SetInterval)
-    if not okProxy or not proxy then return end
+    local settingVariable = ADDON_NAME .. ".minutesBetweenReminders"
+    local proxyCreated, proxySetting = pcall(Settings.RegisterProxySetting, settingsCategory,
+        settingVariable, Settings.VarType.Number, "Minutes between reminders",
+        DEFAULT_INTERVAL_MINUTES, GetInterval, SetInterval)
+    if not proxyCreated or not proxySetting then return end
 
-    -- CreateSlider argument order is unverified on this beta build; failure
-    -- only removes the control, the numeric setting itself keeps working.
-    pcall(Settings.CreateSlider, category, proxy,
-          MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES, 1)
+    local optionsCreated, sliderOptions = pcall(Settings.CreateSliderOptions,
+        MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES, 1)
+    if optionsCreated and sliderOptions then
+        local sliderCreated, sliderControl = pcall(Settings.CreateSlider, settingsCategory,
+            proxySetting, sliderOptions, "Minimum minutes between reminders")
+        if sliderCreated and sliderControl then
+            pcall(AddSliderValueReadout, sliderControl, settingVariable)
+        end
+    end
 
-    pcall(Settings.RegisterAddOnCategory, category)
+    pcall(Settings.RegisterAddOnCategory, settingsCategory)
 end
-
--- ============================= events / loop ===============================
 
 frame:SetScript("OnEvent", function(_, event)
     if event ~= "PLAYER_LOGIN" then return end
-    local ok, class = pcall(function() return select(2, UnitClass("player")) end)
-    families = (ok and class and CLASS_BUFF_FAMILIES[class]) or {}
+    local classReadable, playerClass = pcall(function() return select(2, UnitClass("player")) end)
+    classFamilies = (classReadable and playerClass and CLASS_BUFF_FAMILIES[playerClass]) or {}
     intervalMinutes = EnsureDB().minutesBetweenReminders
     if not initSent then
         initSent = true
-        ChatMessage(INIT_MESSAGE)
+        ChatMessage(STARTUP_MESSAGE)
     end
     pendingFirstCheck = true
-    firstCheckLeft = FIRST_CHECK_DELAY
+    firstCheckLeft = FIRST_CHECK_DELAY_SECONDS
 end)
 pcall(frame.RegisterEvent, frame, "PLAYER_LOGIN")
 
@@ -292,35 +305,34 @@ frame:SetScript("OnUpdate", function(_, elapsed)
         firstCheckLeft = firstCheckLeft - elapsed
         if firstCheckLeft <= 0 then
             pendingFirstCheck = false
-            pollLeft = POLL_INTERVAL
+            pollLeft = POLL_INTERVAL_SECONDS
             MaybeRemind()
         end
         return
     end
     pollLeft = pollLeft - elapsed
     if pollLeft <= 0 then
-        pollLeft = POLL_INTERVAL
+        pollLeft = POLL_INTERVAL_SECONDS
         MaybeRemind()
     end
 end)
 
--- =========================== status command ================================
-
 SLASH_BUFFREMINDER1 = "/buffs"
 SlashCmdList.BUFFREMINDER = function()
-    if not families then
+    if not classFamilies then
         ChatMessage("Buff Reminder: not initialized yet (log in first).")
         return
     end
-    local okClass, class = pcall(function() return select(2, UnitClass("player")) end)
-    local tracked = #families
-    local lastText = "none yet"
+    local classReadable, playerClass = pcall(function() return select(2, UnitClass("player")) end)
+    local trackedFamilyCount = #classFamilies
+    local lastReminderText = "none yet"
     if lastReminderAt then
-        lastText = string.format("%d s ago", math.floor(GetTime() - lastReminderAt))
+        lastReminderText = string.format("%d s ago", math.floor(GetTime() - lastReminderAt))
     end
     ChatMessage(string.format(
         "Buff Reminder: class %s, %d buff famil%s tracked, last reminder: %s.",
-        (okClass and class) or "?", tracked, (tracked == 1) and "y" or "ies", lastText))
+        (classReadable and playerClass) or "?", trackedFamilyCount,
+        (trackedFamilyCount == 1) and "y" or "ies", lastReminderText))
     ChatMessage(string.format(
         "Buff Reminder: reminder interval %d minutes (1-60, default 15).",
         intervalMinutes or DEFAULT_INTERVAL_MINUTES))
@@ -338,25 +350,23 @@ SlashCmdList.BUFFREMINDER = function()
     else
         ChatMessage("Buff Reminder: food buff present.")
     end
-    local okScan, ids, names = pcall(ReadPlayerAuras)
-    if not okScan or not ids then
+    local aurasReadable, activeAuraIds, activeAuraNames = pcall(ReadPlayerAuras)
+    if not aurasReadable or not activeAuraIds then
         ChatMessage("Buff Reminder: aura scan failed; details unavailable.")
         return
     end
-    for _, family in ipairs(families) do
+    for _, family in ipairs(classFamilies) do
         if not FamilyIsKnown(family) then
             ChatMessage("Buff Reminder: " .. family.label .. " - spell not learned; skipped.")
         else
-            local match = FamilyMatch(family, ids, names)
-            if match then
-                ChatMessage("Buff Reminder: " .. family.label .. " - present (matched " .. match .. ").")
+            local familyMatch = FamilyMatch(family, activeAuraIds, activeAuraNames)
+            if familyMatch then
+                ChatMessage("Buff Reminder: " .. family.label .. " - present (matched " .. familyMatch .. ").")
             else
                 ChatMessage("Buff Reminder: " .. family.label .. " - MISSING.")
             end
         end
     end
 end
-
--- ======================== settings registration ============================
 
 RegisterSettings()
