@@ -1,6 +1,6 @@
 local MaximumPlayerLevel = 60
 
-local LevelCheckInstances = {
+local InstanceBosses = {
     { abbreviation = "RFC", name = "Ragefire Chasm", finalBossName = "Bazzalan", finalBossLevel = 16, aliases = { "rfc", "ragefire" } },
     { abbreviation = "WC", name = "Wailing Caverns", finalBossName = "Mutanus the Devourer", finalBossLevel = 22, aliases = { "wc", "wailing" } },
     { abbreviation = "VC", name = "The Deadmines", finalBossName = "Edwin VanCleef", finalBossLevel = 21, aliases = { "vc", "dm", "deadmines" } },
@@ -51,15 +51,15 @@ local LevelCheckInstances = {
     { abbreviation = "AV", name = "Alterac Valley", minimumEntryLevel = 51, aliases = { "av", "alterac" } },
 }
 
-local function NormalizeIdentifier(rawText)
+local function LowerAlpha(rawText)
     local normalizedText = rawText:lower():gsub("[^%a%d]", "")
     return normalizedText
 end
 
 local ExactAliasMatches = {}
 
-for _, instance in ipairs(LevelCheckInstances) do
-    instance.matchAliases = { NormalizeIdentifier(instance.name) }
+for _, instance in ipairs(InstanceBosses) do
+    instance.matchAliases = { LowerAlpha(instance.name) }
     for _, alias in ipairs(instance.aliases) do
         table.insert(instance.matchAliases, alias)
     end
@@ -84,7 +84,8 @@ local function DescribeInstance(instance)
         return instance.abbreviation .. " boss: " .. instance.finalBossName .. ", level unconfirmed"
     end
     local suggestedLevel = math.min(instance.finalBossLevel - 4, MaximumPlayerLevel)
-    return instance.abbreviation .. " boss: " .. instance.finalBossName .. " L" .. instance.finalBossLevel .. ", suggest L" .. suggestedLevel .. (suggestedLevel < MaximumPlayerLevel and "+" or "")
+    local suffix = (suggestedLevel < MaximumPlayerLevel and "+" or "")
+    return instance.abbreviation .. " boss: " .. instance.finalBossName .. " L" .. instance.finalBossLevel .. ", suggest L" .. suggestedLevel .. suffix
 end
 
 local function FindMatchingInstances(normalizedQuery)
@@ -93,7 +94,7 @@ local function FindMatchingInstances(normalizedQuery)
         return exactMatches
     end
     local partialMatches = {}
-    for _, instance in ipairs(LevelCheckInstances) do
+    for _, instance in ipairs(InstanceBosses) do
         for _, alias in ipairs(instance.matchAliases) do
             if string.find(alias, normalizedQuery, 1, true) then
                 table.insert(partialMatches, instance)
@@ -119,15 +120,15 @@ SLASH_LEVELCHECK2 = "/level"
 SLASH_LEVELCHECK3 = "/lvl"
 SlashCmdList["LEVELCHECK"] = function(message)
     local rawQuery = message or ""
-    local normalizedQuery = NormalizeIdentifier(rawQuery)
+    local normalizedQuery = LowerAlpha(rawQuery)
     if #normalizedQuery < 2 then
-        WhisperLines({ "Usage: /lvl <dungeon, bg or raid> - e.g. /lvl sfk" })
+        WhisperLines({ "Usage: /lvl instance - e.g. /lvl deadmines" })
         return
     end
     local matchingInstances = FindMatchingInstances(normalizedQuery)
     if #matchingInstances == 0 then
         local echoedQuery = #rawQuery > 60 and rawQuery:sub(1, 60) .. "..." or rawQuery
-        WhisperLines({ "LevelCheck: nothing matches " .. echoedQuery .. " - try a shorter piece of the name, e.g. /lvl shadowfang" })
+        WhisperLines({ "LevelCheck: nothing matches " .. echoedQuery .. " - try a shorter name" })
         return
     end
     local resultLines = {}
