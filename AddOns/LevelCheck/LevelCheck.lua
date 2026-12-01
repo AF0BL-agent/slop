@@ -105,13 +105,11 @@ local function FindMatchingInstances(normalizedQuery)
     return partialMatches
 end
 
-local function WhisperLines(lines)
-    local playerName = UnitName("player")
-    for _, line in ipairs(lines) do
-        local messageSent = pcall(SendChatMessage, line, "WHISPER", nil, playerName)
-        if not messageSent then
-            DEFAULT_CHAT_FRAME:AddMessage("LevelCheck: " .. line)
-        end
+local function ChatMessage(text, red, green, blue)
+    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        DEFAULT_CHAT_FRAME:AddMessage(text, red, green, blue)
+    else
+        print(text)
     end
 end
 
@@ -122,18 +120,16 @@ SlashCmdList["LEVELCHECK"] = function(message)
     local rawQuery = message or ""
     local normalizedQuery = LowerAlpha(rawQuery)
     if #normalizedQuery < 2 then
-        WhisperLines({ "Usage: /lvl instance - e.g. /lvl deadmines" })
+        ChatMessage("Usage: /lvl instance - e.g. /lvl deadmines")
         return
     end
     local matchingInstances = FindMatchingInstances(normalizedQuery)
     if #matchingInstances == 0 then
         local echoedQuery = #rawQuery > 60 and rawQuery:sub(1, 60) .. "..." or rawQuery
-        WhisperLines({ "LevelCheck: nothing matches " .. echoedQuery .. " - try a shorter name" })
+        ChatMessage("LevelCheck: nothing matches " .. echoedQuery .. " - try a shorter name")
         return
     end
-    local resultLines = {}
     for _, instance in ipairs(matchingInstances) do
-        table.insert(resultLines, DescribeInstance(instance))
+        ChatMessage(DescribeInstance(instance), 1.0, 0.6, 0.15)
     end
-    WhisperLines(resultLines)
 end
