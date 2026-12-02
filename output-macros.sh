@@ -1,6 +1,6 @@
 #!/bin/sh
 find WTF/Account -type f \( -name macros-cache.txt -o -name macros-per-realm-cache.txt \) | LC_ALL=C sort |
-while IFS= read -r f; do
-  d=${f%/*}; [ "$d" = "$p" ] || { printf '%s\n' "$d"; p=$d; }
-  awk '/^MACRO[[:space:]]/ && !m { m = 1; print $2; next } /^END[[:space:]]*$/ && m { m = 0; print ""; next } m { sub(/\r$/, ""); print }' "$f"
+while IFS= read -r filepath; do
+  dir=${filepath%/*}; [ "$dir" = "$prevdir" ] || { printf '%s\n' "$dir"; prevdir=$dir; }
+  awk '/^MACRO[[:space:]]/ && !inmacro { inmacro = 1; print $2; next } /^END[[:space:]]*$/ && inmacro { inmacro = 0; print ""; next } inmacro { sub(/\r$/, ""); print }' "$filepath"
 done
