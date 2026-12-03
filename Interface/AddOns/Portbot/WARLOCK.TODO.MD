@@ -1,8 +1,10 @@
 # WARLOCK.TODO.MD — Portbot warlock summoning extension
 
-Scoping only; nothing here is implemented. The mage portal flow is complete
-(Portbot.lua); the warlock extension is future work. Tracked today: nothing in
-the runtime mentions warlocks, Soul Shards, or clickers.
+Scoping only; nothing here is implemented. The mage flow is split into three
+modules: Portbot (200-line order loop, loaded), PortbotTrigger and
+PortbotAccountant (sidelined: empty TOCs, code copied from the former monolith
+for later re-wiring). The warlock extension is future work. Tracked today:
+nothing in the runtime mentions warlocks, Soul Shards, or clickers.
 
 ## Shared with the mage flow (reuse as-is)
 - Customer ledger and repeat/lifetime stats (per-customer transits, paid,

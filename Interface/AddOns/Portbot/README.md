@@ -1,16 +1,44 @@
 # Portbot
 
-`/portbot` shows status. Dormant until enabled in Options > AddOns > Portbot or passive chat sees a `WTB` portal request. Events register once; handlers gate on session state, so dormant periods are silent.
+Three modules, one job: make it fast and easy for a buyer to get in group, see a
+read-back of destination and price, and pay.
 
-- Pricing is per portal, so a group can split the cost. Wallet gains are the money truth; trades carry identity only. A pot counts only while an order is active: a destination locked by a customer's chat message plus a current customer, or an in-flight portal.
-- Payment always precedes the portal: when the pot reaches the price the portal is paid. At cast start, a warning line shows the pot and destination state ("cancel or complete?"). At settlement the portal kind is taken from the pot: paid, discount (some but not all fee), or free. Transits count in every kind; free portals (e.g. dungeon groups) count unpaid.
-- One configurable signal window (default 90s) covers fee/tip accumulation before and after a portal; party zoning and reagent bag counts are polled every 5s inside it. Pre-cast gains up to the price are fees; the overage and post-cast gains are tips. Fees and tips are tracked separately per customer and lifetime.
-- No default destination exists. Only a named customer chat message (e.g. "WTB port org") locks a destination; sleep clears it. Unconfirmed destinations are flagged at wake, at trade, and at cast start.
-- Self teleports count as self transits; a coords check (0.5-unit tolerance) distinguishes travel from casting while already at the destination (reagent may still burn). Reagent use is tracked by diffing bag counts around successful casts (Rune of Portals for group portals, Rune of Teleportation for self teleports); no drop means a Reagent Economy skip.
-- `/portbot ad` posts the ad message; the ad channel (say, yell, joined channels listed live, plus general/trade/trade (services) name-routed fallbacks) is chosen in options and defaults to say. Automatic announcements repeat it on that channel while awake.
-- Available portals are auto-selected from known spells, level, and faction. Options > AddOns > Portbot shows one line for Alliance portals and one for Horde portals; click a line for per-portal details.
-- The options page also configures the price, the ad message and customer whisper templates, the whisper-on-paid mode (None, First payer, All party members; default None), the ad channel, the signal window, and the toggles. Templates use `{cities}` (all known portals, e.g. "IF, SW"), `{selfCities}` (cities the mage can teleport to alone, e.g. "SW, IF", so a hearth in Kargath reads "from {selfCities}+Kargath to {cities}"), `{destination}`, and `{price}` tokens; price changes need no template rewrite. The template tooltips on the options page list every token with a bare example.
-- `/portbot customers` lists customers; `/portbot customers stats` reports the most recent 3 customers, the top traveler (most transits) and top tipper (highest summed tips), lifetime revenue (fees and tips), total portals cast, total self teleports, transit counts by kind, and reagent stats. The ledger is denormalized (counters updated in place), so the report never scans the customer table. The stats report also prints automatically when a portal becomes paid; it is informational only. When the top traveler or top tipper joins the mage's group, Portbot says so.
-- `/portbot help` lists commands; `/portbot options` opens the configuration page.
-- A warlock summoning extension (Ritual of Summoning flow, clicker attribution and tipping, Soul Shard reagent) is scoped in `WARLOCK.TODO.MD`; none of it is implemented yet.
-- Backup: copy `WTF\Account\<account>\SavedVariables\Portbot.lua`.
+- `Portbot/` — the core. A 200-line, one-customer order loop: await customer,
+  await money, portal. Loaded and active.
+- `PortbotTrigger/` — sidelined. Empty TOC, so it never loads. Chat scanner, WTB
+  alias resolution, ad channels and announcements, copied from the former
+  monolith for later re-wiring.
+- `PortbotAccountant/` — sidelined. Empty TOC. Per-customer ledger, lifetime
+  aggregates, options page, payment marks, reagent and transit polling,
+  settlement, copied for later re-wiring.
+
+Buyer-facing strings and messages are out of scope: the mage macros them.
+
+## Slash commands (core)
+
+- `/portbot <city>` — open an order, e.g. `/portbot if`, `/portbot org`. Waits
+  for the buyer to join the group; the next joiner becomes the customer.
+- `/portbot <city> <first name> <last name>` — same, but invites the buyer
+  first, e.g. `/portbot tb Iron Wolf`.
+- `/portbot price <amount>` — set the per-portal price (`5`, `5.5`, `5g50s`);
+  persisted in `PortbotDB.price`.
+- `/portbot stop` — close the open order early.
+- `/portbot` — status: open order phase, customer, price.
+
+## The loop
+
+An order runs until the customer transits (their map id reaches the portal's
+destination map), the customer leaves the party, five minutes pass, or the mage
+stops it. Wallet gains count while the order is active; at the price the order
+is paid and the read-back asks for the portal cast. The mage casts (no
+auto-cast); when the matching portal spell succeeds the loop watches the
+customer's map for the transit and closes. Below a portal's level requirement
+the order is refused; if the spell is untrained the mage is told to train it.
+Non-mages stay silent: no events registered, no chat output.
+
+## Backup
+
+Copy `WTF\Account\<account>\SavedVariables\Portbot.lua`.
+
+A warlock summoning extension is scoped in `WARLOCK.TODO.MD`; none of it is
+implemented yet.
