@@ -2,6 +2,6 @@
 ## Title: Portbot
 ## Notes: Dormant portal payments, repeat-customer tracking, message templates, and opt-in announcements
 ## Author: AF0BL-agent
-## Version: 1.3
+## Version: 1.0
 ## SavedVariables: PortbotDB
 Portbot.lua
