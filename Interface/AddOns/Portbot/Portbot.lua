@@ -9,9 +9,10 @@ local MaximumAnnounceSeconds = 600
 local ChatPrefix = "|cff69ccf0[Portbot]|r "
 local DefaultPriceCopper = 10000
 local DefaultDestination = "your destination"
-local DefaultAnnounceChannel = "SAY"
 local DefaultAnnounceSeconds = 90
 local DefaultMessage = "Portal available: {destination} for {price}. Whisper to book."
+local DefaultWhisperTemplate = "Thanks! Your portal to {destination} is paid - hop in."
+local DefaultTradeTemplate = "Portal to {destination} available for {price}. Whisper me to book."
 
 local SecretValue = issecretvalue or function(_probedValue) return false end
 
@@ -59,6 +60,7 @@ local session = {
 }
 
 local TouchActivity, Activate, Deactivate, EnsureAnnouncements, RecordTransit
+local CurrentDestination, SendChatLine, RenderTemplate, ChatMessagingLocked
 
 local function PlainNumber(value)
     return not SecretValue(value) and type(value) == "number"
@@ -116,9 +118,12 @@ local function FormatMoney(copper)
     local silver = math.floor((copper % 10000) / 100)
     local remainder = copper % 100
     if gold > 0 then
-        return string.format("%dg %02ds %02dc", gold, silver, remainder)
+        if silver > 0 and remainder > 0 then return string.format("%dg %ds %dc", gold, silver, remainder) end
+        if silver > 0 then return string.format("%dg %ds", gold, silver) end
+        return gold .. "g"
     elseif silver > 0 then
-        return string.format("%ds %02dc", silver, remainder)
+        if remainder > 0 then return string.format("%ds %dc", silver, remainder) end
+        return silver .. "s"
     end
     return remainder .. "c"
 end
@@ -153,6 +158,172 @@ local function ParseMoney(text)
     end
     return nil
 end
+
+local PriceTokenPattern = "(%d+%.?%d*)(%s*)(%a*)"
+local TemplateKeys = { "whisperTemplate", "message", "tradeTemplate" }
+
+local function ValidPriceUnit(unit)
+    if unit == "" then return true end
+    local lowerUnit = unit:lower()
+    return lowerUnit == "g" or lowerUnit == "s"
+        or lowerUnit:match("^golds?$") ~= nil or lowerUnit:match("^silvers?$") ~= nil
+end
+
+local function PriceRuns(text)
+    local runs = {}
+    local openRun = nil
+    local pos = 1
+    while pos <= #text do
+        local start, _, digits, gap, unit = text:find(PriceTokenPattern, pos)
+        if not start then break end
+        local finish = start + #digits - 1
+        if unit ~= "" then finish = finish + #gap + #unit end
+        pos = finish + 1
+        if not ValidPriceUnit(unit) then
+            openRun = nil
+        else
+            local sameKind = openRun ~= nil and (openRun.unit ~= "") == (unit ~= "")
+            local chains = sameKind
+                and text:sub(openRun.finish + 1, start - 1):match("^%s*$") ~= nil
+            if chains then
+                openRun.finish = finish
+                openRun.unit = unit
+                openRun.tokens = openRun.tokens + 1
+            else
+                openRun = { start = start, finish = finish, unit = unit, tokens = 1 }
+                runs[#runs + 1] = openRun
+            end
+        end
+    end
+    for _, runInfo in ipairs(runs) do
+        runInfo.copper = ParseMoney(text:sub(runInfo.start, runInfo.finish))
+    end
+    return runs
+end
+
+local function PriceHits(text, oldCopper)
+    local hits = {}
+    if not PlainText(text) then return hits end
+    for _, runInfo in ipairs(PriceRuns(text)) do
+        if runInfo.copper == oldCopper then hits[#hits + 1] = runInfo end
+    end
+    return hits
+end
+
+local function PriceReplacement(runInfo, newCopper)
+    if runInfo.tokens == 1 and newCopper % 10000 == 0 then
+        local digits = tostring(math.floor(newCopper / 10000))
+        local lowerUnit = runInfo.unit:lower()
+        if runInfo.unit == "" then return digits end
+        if lowerUnit == "g" or lowerUnit == "gold" or lowerUnit == "golds" then
+            return lowerUnit == "g" and digits .. runInfo.unit or digits .. " " .. runInfo.unit
+        end
+    end
+    return FormatMoney(newCopper)
+end
+
+local function RewritePriceInText(text, oldCopper, newCopper)
+    local hits = PriceHits(text, oldCopper)
+    if #hits == 0 then return text, 0 end
+    table.sort(hits, function(first, second) return first.start > second.start end)
+    local updated = text
+    for _, hit in ipairs(hits) do
+        updated = updated:sub(1, hit.start - 1) .. PriceReplacement(hit, newCopper)
+            .. updated:sub(hit.finish + 1)
+    end
+    return updated, #hits
+end
+
+local function TemplateDefault(key)
+    if key == "whisperTemplate" then return DefaultWhisperTemplate end
+    if key == "tradeTemplate" then return DefaultTradeTemplate end
+    return DefaultMessage
+end
+
+local function RewriteTemplates(oldCopper, newCopper)
+    local changed = 0
+    for _, key in ipairs(TemplateKeys) do
+        if PlainText(db[key]) then
+            local updated, hits = RewritePriceInText(db[key], oldCopper, newCopper)
+            if hits > 0 then
+                db[key] = updated
+                changed = changed + hits
+            end
+        end
+    end
+    if changed > 0 then
+        ChatMessage("Updated price in " .. changed .. " message templates.")
+    end
+end
+
+local function ApplyPrice(newPrice)
+    if not PlainNumber(newPrice) then return end
+    newPrice = math.floor(newPrice)
+    local oldPrice = db.price
+    if newPrice == oldPrice then return end
+    db.price = newPrice
+    ChatMessage("Portal price set to " .. FormatMoney(newPrice) .. ".")
+    for _, key in ipairs(TemplateKeys) do
+        if PlainText(db[key]) and #PriceHits(db[key], oldPrice) > 0 then
+            StaticPopup_Show("PORTBOT_PRICE_CONFIRM", FormatMoney(oldPrice), FormatMoney(newPrice),
+                { old = oldPrice, new = newPrice })
+            return
+        end
+    end
+end
+
+local function PriceInputText()
+    if db.price % 10000 == 0 then return tostring(math.floor(db.price / 10000)) end
+    return FormatMoney(db.price)
+end
+
+StaticPopupDialogs = StaticPopupDialogs or {}
+
+StaticPopupDialogs["PORTBOT_SET_PRICE"] = {
+    text = "Portal price (2g50s; a bare number is gold):",
+    button1 = ACCEPT, button2 = CANCEL, hasEditBox = true, maxLetters = 32,
+    OnShow = function(dialog)
+        if dialog.editBox then dialog.editBox:SetText(PriceInputText()) end
+    end,
+    OnAccept = function(dialog)
+        local newPrice = ParseMoney(dialog.editBox and dialog.editBox:GetText())
+        if newPrice then
+            ApplyPrice(newPrice)
+        else
+            ChatMessage("Usage: 2g50s. A bare number means gold.")
+        end
+    end,
+    EditBoxOnEnterPressed = function(editBox)
+        if StaticPopup_OnClick then StaticPopup_OnClick(editBox:GetParent(), 1) end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+StaticPopupDialogs["PORTBOT_EDIT_TEMPLATE"] = {
+    text = "%s template ({destination}, {price}):",
+    button1 = ACCEPT, button2 = CANCEL, hasEditBox = true, maxLetters = 255,
+    OnShow = function(dialog)
+        if dialog.editBox then dialog.editBox:SetText(db[dialog.data] or "") end
+    end,
+    OnAccept = function(dialog)
+        local updated = Trim(dialog.editBox and dialog.editBox:GetText() or "")
+        db[dialog.data] = updated ~= "" and updated or TemplateDefault(dialog.data)
+        ChatMessage("Template updated. Tokens: {destination}, {price}.")
+    end,
+    EditBoxOnEnterPressed = function(editBox)
+        if StaticPopup_OnClick then StaticPopup_OnClick(editBox:GetParent(), 1) end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+StaticPopupDialogs["PORTBOT_PRICE_CONFIRM"] = {
+    text = "Update price %s to %s in message templates?",
+    button1 = YES, button2 = NO,
+    OnAccept = function(dialog)
+        RewriteTemplates(dialog.data.old, dialog.data.new)
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
 
 local function Customer(name, create)
     local key = NameKey(name)
@@ -289,6 +460,9 @@ local function CommitTrade(completedTrade, amount)
         ChatMessage(record.name .. ": this portal is paid.", 0.4, 1.0, 0.4)
         if SOUNDKIT and SOUNDKIT.RAID_WARNING then
             pcall(PlaySound, SOUNDKIT.RAID_WARNING)
+        end
+        if PlainText(db.whisperTemplate) and not ChatMessagingLocked() then
+            SendChatLine(RenderTemplate(db.whisperTemplate), "WHISPER", nil, record.name)
         end
     end
     TouchActivity()
@@ -542,17 +716,37 @@ local function StopAnnouncements()
     end
 end
 
-local function ChatMessagingLocked()
+ChatMessagingLocked = function()
     if not C_ChatInfo or not C_ChatInfo.InChatMessagingLockdown then return false end
     local readable, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
     return readable and not SecretValue(locked) and locked == true
 end
 
-local function AnnouncementText()
-    local text = db.message
-    text = text:gsub("{destination}", db.destination)
-    text = text:gsub("{price}", FormatMoney(db.price))
-    return text:sub(1, 255)
+local TradeChannelNames = { "Trade - Services", "Trade Services", "Trade - City", "Trade", "LookingForGroup" }
+
+local function TradeChannelID()
+    if not GetChannelName then return nil end
+    for _, channelName in ipairs(TradeChannelNames) do
+        local readable, channelID = pcall(GetChannelName, channelName)
+        if readable and PlainNumber(channelID) and channelID > 0 then return channelID end
+    end
+    return nil
+end
+
+SendChatLine = function(text, chatType, channelID, target)
+    if text == nil or text == "" then return end
+    if C_ChatInfo and C_ChatInfo.SendChatMessage then
+        pcall(C_ChatInfo.SendChatMessage, text, chatType, nil, channelID or target)
+    elseif SendChatMessage then
+        pcall(SendChatMessage, text, chatType, nil, channelID or target)
+    end
+end
+
+RenderTemplate = function(template, destination)
+    if not PlainText(template) then return "" end
+    local rendered = template:gsub("{destination}", function() return destination or CurrentDestination() end)
+    rendered = rendered:gsub("{price}", function() return FormatMoney(db.price) end)
+    return rendered:sub(1, 255)
 end
 
 local function SendAnnouncement(automatic)
@@ -564,13 +758,16 @@ local function SendAnnouncement(automatic)
         if not automatic then ChatMessage("Chat messaging is currently restricted.") end
         return
     end
-    local text = AnnouncementText()
-    if C_ChatInfo and C_ChatInfo.SendChatMessage then
-        C_ChatInfo.SendChatMessage(text, db.announceChannel)
-    elseif SendChatMessage then
-        SendChatMessage(text, db.announceChannel)
+    if not (C_ChatInfo and C_ChatInfo.SendChatMessage) and not SendChatMessage then
+        if not automatic then ChatMessage("No chat-send API is available.") end
+        return
+    end
+    SendChatLine(RenderTemplate(db.message), "SAY")
+    local tradeChannelID = TradeChannelID()
+    if tradeChannelID then
+        SendChatLine(RenderTemplate(db.tradeTemplate), "CHANNEL", tradeChannelID)
     elseif not automatic then
-        ChatMessage("No chat-send API is available.")
+        ChatMessage("Join the Trade (Services) channel to post there.")
     end
 end
 
@@ -719,6 +916,15 @@ local function TargetUsable(target)
     return true
 end
 
+CurrentDestination = function()
+    if PlainText(db.destination) and db.destination ~= DefaultDestination then return db.destination end
+    local faction = PlayerFaction()
+    for _, target in ipairs(PortalTargets) do
+        if target.Faction == (faction or "alliance") and TargetUsable(target) then return target.Name end
+    end
+    return DefaultDestination
+end
+
 local function WakeFromChat(text, sender)
     if not db or not db.listen or SecretValue(text) or SecretValue(sender)
             or not PlainText(text) or not PlainText(sender) then return end
@@ -762,6 +968,127 @@ local function WakeFromChat(text, sender)
     end
 end
 
+local optionsCategoryID
+
+local function AvailablePortalsLine(faction)
+    local names = {}
+    for _, target in ipairs(PortalTargets) do
+        if target.Faction == faction and TargetUsable(target) then
+            names[#names + 1] = target.Name
+        end
+    end
+    return #names > 0 and table.concat(names, ", ") or "none"
+end
+
+local function PortalDetails(faction)
+    for _, target in ipairs(PortalTargets) do
+        if target.Faction == faction then
+            local usable, reason = TargetUsable(target)
+            local stateText = "available"
+            if not usable then
+                stateText = reason == "faction" and "wrong faction"
+                    or reason == "level" and "level too low" or "spell not trained"
+            end
+            ChatMessage(string.format("%s (level %d): %s.", target.Name, target.Level, stateText))
+        end
+    end
+end
+
+local function RegisterOptions()
+    if not Settings or not Settings.RegisterVerticalLayoutCategory
+            or not Settings.RegisterProxySetting or not Settings.RegisterAddOnCategory then
+        return
+    end
+    local okCategory, category, layout = pcall(Settings.RegisterVerticalLayoutCategory, "Portbot")
+    if not okCategory or not category or not layout then return end
+
+    local function AddHeader(text)
+        if CreateSettingsListSectionHeaderInitializer then
+            local okHeader, header = pcall(CreateSettingsListSectionHeaderInitializer, text)
+            if okHeader and header then pcall(layout.AddInitializer, layout, header) end
+        end
+    end
+
+    local function AddButton(name, labelText, onClick, tooltip)
+        if not CreateSettingsButtonInitializer then return end
+        local okButton, button = pcall(CreateSettingsButtonInitializer, name, labelText, onClick, tooltip, false)
+        if okButton and button then pcall(layout.AddInitializer, layout, button) end
+    end
+
+    local function AddCheckbox(variable, name, tooltip, get, set)
+        local okSetting, setting = pcall(Settings.RegisterProxySetting, category, variable,
+            "boolean", name, false, get, set)
+        if okSetting and setting then pcall(Settings.CreateCheckbox, category, setting, tooltip) end
+    end
+
+    local function AddIntervalSlider()
+        local okSetting, setting = pcall(Settings.RegisterProxySetting, category, "PORTBOT_INTERVAL",
+            "number", "Announce interval", DefaultAnnounceSeconds,
+            function() return db.announceInterval end, function(value)
+                local snapped = math.floor((value - MinimumAnnounceSeconds) / 30 + 0.5) * 30
+                    + MinimumAnnounceSeconds
+                db.announceInterval = math.max(MinimumAnnounceSeconds,
+                    math.min(MaximumAnnounceSeconds, snapped))
+                EnsureAnnouncements(true)
+            end)
+        if not okSetting or not setting then return end
+        local okOptions, options = pcall(Settings.CreateSliderOptions,
+            MinimumAnnounceSeconds, MaximumAnnounceSeconds, 30)
+        if not okOptions or not options then return end
+        if MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label then
+            pcall(options.SetLabelFormatter, options, MinimalSliderWithSteppersMixin.Label.Right,
+                function(value) return tostring(math.floor(value + 0.5)) .. "s" end)
+        end
+        pcall(Settings.CreateSlider, category, setting, options,
+            "Seconds between automatic announcements (30-600).")
+    end
+
+    local function AddTemplateButton(variable, name, tooltip)
+        AddButton(name, "Edit...", function()
+            StaticPopup_Show("PORTBOT_EDIT_TEMPLATE", name, nil, variable)
+        end, tooltip)
+    end
+
+    AddHeader("Portal service")
+    AddCheckbox("PORTBOT_SERVICE", "Service enabled", "Keep Portbot awake and tracking until disabled.",
+        function() return db.serviceEnabled == true end, function(value) SetService(value) end)
+    AddCheckbox("PORTBOT_LISTEN", "Listen for WTB requests", "Wake when nearby chat asks to buy a portal.",
+        function() return db.listen == true end, function(value)
+            db.listen = value == true
+            ChatMessage("WTB chat wake " .. (db.listen and "on." or "off."))
+        end)
+    AddButton("Alliance portals", function() return AvailablePortalsLine("alliance") end,
+        function() PortalDetails("alliance") end,
+        "Auto-selected from known spells, level and faction. Click for per-portal details.")
+    AddButton("Horde portals", function() return AvailablePortalsLine("horde") end,
+        function() PortalDetails("horde") end,
+        "Auto-selected from known spells, level and faction. Click for per-portal details.")
+    AddButton("Portal price", function() return FormatMoney(db.price) end,
+        function() StaticPopup_Show("PORTBOT_SET_PRICE") end,
+        "Flat per-portal price. Click to set (e.g. 2g50s; a bare number is gold).")
+
+    AddHeader("Messages")
+    AddTemplateButton("whisperTemplate", "Customer whisper",
+        "Whispered to the customer when this portal becomes paid. Tokens: {destination}, {price}.")
+    AddTemplateButton("message", "Say channel", "Posted to /say. Tokens: {destination}, {price}.")
+    AddTemplateButton("tradeTemplate", "Trade (Services) channel",
+        "Posted to the Trade (Services) channel when joined. Tokens: {destination}, {price}.")
+    AddCheckbox("PORTBOT_ANNOUNCE", "Automatic announcements",
+        "Repeat the say and Trade (Services) messages while awake.",
+        function() return db.autoAnnounce == true end, function(value)
+            db.autoAnnounce = value == true
+            EnsureAnnouncements(true)
+            ChatMessage("Automatic announcements " .. (db.autoAnnounce and "on." or "off."))
+        end)
+    AddIntervalSlider()
+
+    local okRegister = pcall(Settings.RegisterAddOnCategory, category)
+    if okRegister and category.GetID then
+        local okID, categoryID = pcall(category.GetID, category)
+        if okID then optionsCategoryID = categoryID end
+    end
+end
+
 local function InitializeDatabase()
     PortbotDB = type(PortbotDB) == "table" and PortbotDB or {}
     db = PortbotDB
@@ -771,16 +1098,15 @@ local function InitializeDatabase()
         serviceEnabled = false,
         listen = true,
         autoAnnounce = false,
-        announceChannel = DefaultAnnounceChannel,
         announceInterval = DefaultAnnounceSeconds,
         message = DefaultMessage,
+        whisperTemplate = DefaultWhisperTemplate,
+        tradeTemplate = DefaultTradeTemplate,
     }
     for key, value in pairs(defaults) do
         if db[key] == nil then db[key] = value end
     end
     db.customers = type(db.customers) == "table" and db.customers or {}
-    local channelNames = { SAY = true, YELL = true, PARTY = true }
-    if not channelNames[db.announceChannel] then db.announceChannel = DefaultAnnounceChannel end
     if not PlainNumber(db.announceInterval) then
         db.announceInterval = DefaultAnnounceSeconds
     end
@@ -800,7 +1126,7 @@ local function ShowStatus()
         FormatMoney(db.price), db.destination))
     ChatMessage("WTB wake: " .. (db.listen and "on" or "off")
         .. "; auto chat: " .. (db.autoAnnounce and "on" or "off")
-        .. "; channel " .. db.announceChannel .. "; interval " .. db.announceInterval .. "s.")
+        .. "; interval " .. db.announceInterval .. "s.")
     local record = CurrentCustomer()
     if record then
         ChatMessage(string.format("%s: current portal %s%s; lifetime %s; %d transits.",
@@ -830,8 +1156,8 @@ local function PrintCustomers()
 end
 
 local function ShowHelp()
-    ChatMessage("Usage: /portbot [status|on|off|listen|announce|say|price|destination|channel|interval|message|used|clear|customers|help]")
-    ChatMessage("Examples: /portbot price 2g50s, /portbot channel say, /portbot message Portal ready.")
+    ChatMessage("Usage: /portbot [status|on|off|listen|announce|say|price|destination|interval|message|whisper|trade|used|clear|customers|options|help]")
+    ChatMessage("Examples: /portbot price 2g50s, /portbot message Portal ready., /portbot options")
 end
 
 SLASH_PORTBOT1 = "/portbot"
@@ -855,24 +1181,21 @@ SlashCmdList["PORTBOT"] = function(message)
     elseif command == "say" then
         SendAnnouncement(false)
     elseif command == "price" then
-        local price = ParseMoney(rest)
-        if price then
-            db.price = price
-            ChatMessage("Portal price set to " .. FormatMoney(price) .. ".")
+        local newPrice = ParseMoney(rest)
+        if newPrice then
+            ApplyPrice(newPrice)
         else
             ChatMessage("Usage: /portbot price 2g50s. A bare number means gold.")
         end
     elseif command == "destination" and rest ~= "" then
         db.destination = rest
         ChatMessage("Announcement destination set to " .. rest .. ".")
-    elseif command == "channel" then
-        local channel = rest:upper()
-        if channel == "SAY" or channel == "YELL" or channel == "PARTY" then
-            db.announceChannel = channel
-            ChatMessage("Announcement channel set to " .. channel .. ".")
-        else
-            ChatMessage("Usage: /portbot channel say|yell|party")
-        end
+    elseif command == "whisper" and rest ~= "" then
+        db.whisperTemplate = rest:sub(1, 255)
+        ChatMessage("Customer whisper template updated. Tokens: {destination}, {price}.")
+    elseif command == "trade" and rest ~= "" then
+        db.tradeTemplate = rest:sub(1, 255)
+        ChatMessage("Trade channel template updated. Tokens: {destination}, {price}.")
     elseif command == "interval" then
         local seconds = tonumber(rest)
         if seconds and seconds >= MinimumAnnounceSeconds and seconds <= MaximumAnnounceSeconds then
@@ -884,7 +1207,13 @@ SlashCmdList["PORTBOT"] = function(message)
         end
     elseif command == "message" and rest ~= "" then
         db.message = rest:sub(1, 255)
-        ChatMessage("Announcement updated. Tokens: {destination}, {price}.")
+        ChatMessage("Say template updated. Tokens: {destination}, {price}.")
+    elseif command == "options" then
+        if optionsCategoryID and Settings and Settings.OpenToCategory then
+            pcall(Settings.OpenToCategory, optionsCategoryID)
+        else
+            ChatMessage("The Options > AddOns page is unavailable.")
+        end
     elseif command == "used" then
         RecordTargetTransit()
     elseif command == "clear" then
@@ -909,6 +1238,7 @@ PortbotFrame:SetScript("OnEvent", function(_, event, ...)
         InitializeDatabase()
         playerKey = NameKey(FullName("player"))
         if not IsMage() then return end
+        RegisterOptions()
         for _, chatEvent in ipairs(ChatEvents) do
             PortbotFrame:RegisterEvent(chatEvent)
         end

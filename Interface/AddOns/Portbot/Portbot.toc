@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Portbot
-## Notes: Dormant portal payments, repeat-customer tracking, and opt-in announcements
+## Notes: Dormant portal payments, repeat-customer tracking, message templates, and opt-in announcements
 ## Author: AF0BL-agent
-## Version: 1.0
+## Version: 1.1
 ## SavedVariables: PortbotDB
 Portbot.lua
