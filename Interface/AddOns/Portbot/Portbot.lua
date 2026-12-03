@@ -1156,58 +1156,19 @@ local function PrintCustomers()
 end
 
 local function ShowHelp()
-    ChatMessage("Usage: /portbot [status|on|off|listen|announce|say|price|destination|interval|message|whisper|trade|used|clear|customers|options|help]")
-    ChatMessage("Examples: /portbot price 2g50s, /portbot message Portal ready., /portbot options")
+    ChatMessage("Usage: /portbot [status|say|used|clear|customers|options|help]")
+    ChatMessage("Configure price, portals, templates and toggles in Options > AddOns > Portbot.")
 end
 
 SLASH_PORTBOT1 = "/portbot"
 SlashCmdList["PORTBOT"] = function(message)
     if not db or not IsMage() then return end
-    local command, rest = Trim(message):match("^(%S*)%s*(.-)%s*$")
+    local command = Trim(message):match("^(%S*)")
     command = command:lower()
     if command == "" or command == "status" then
         ShowStatus()
-    elseif command == "on" then
-        SetService(true)
-    elseif command == "off" then
-        SetService(false)
-    elseif command == "listen" then
-        db.listen = rest ~= "off"
-        ChatMessage("WTB chat wake " .. (db.listen and "on." or "off."))
-    elseif command == "announce" then
-        db.autoAnnounce = rest ~= "off"
-        EnsureAnnouncements(true)
-        ChatMessage("Automatic announcements " .. (db.autoAnnounce and "on." or "off."))
     elseif command == "say" then
         SendAnnouncement(false)
-    elseif command == "price" then
-        local newPrice = ParseMoney(rest)
-        if newPrice then
-            ApplyPrice(newPrice)
-        else
-            ChatMessage("Usage: /portbot price 2g50s. A bare number means gold.")
-        end
-    elseif command == "destination" and rest ~= "" then
-        db.destination = rest
-        ChatMessage("Announcement destination set to " .. rest .. ".")
-    elseif command == "whisper" and rest ~= "" then
-        db.whisperTemplate = rest:sub(1, 255)
-        ChatMessage("Customer whisper template updated. Tokens: {destination}, {price}.")
-    elseif command == "trade" and rest ~= "" then
-        db.tradeTemplate = rest:sub(1, 255)
-        ChatMessage("Trade channel template updated. Tokens: {destination}, {price}.")
-    elseif command == "interval" then
-        local seconds = tonumber(rest)
-        if seconds and seconds >= MinimumAnnounceSeconds and seconds <= MaximumAnnounceSeconds then
-            db.announceInterval = math.floor(seconds)
-            EnsureAnnouncements(true)
-            ChatMessage("Announcement interval set to " .. db.announceInterval .. " seconds.")
-        else
-            ChatMessage("Usage: /portbot interval 30-600")
-        end
-    elseif command == "message" and rest ~= "" then
-        db.message = rest:sub(1, 255)
-        ChatMessage("Say template updated. Tokens: {destination}, {price}.")
     elseif command == "options" then
         if optionsCategoryID and Settings and Settings.OpenToCategory then
             pcall(Settings.OpenToCategory, optionsCategoryID)
