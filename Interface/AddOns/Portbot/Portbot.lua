@@ -10,11 +10,10 @@ local SelfMoveTolerance = 0.5
 
 local ChatPrefix = "|cff69ccf0[Portbot]|r "
 local DefaultPriceCopper = 10000
-local DefaultAnnounceSeconds = 90
-local DefaultWindowSeconds = 90
-local DefaultMessage = "Portal available: {cities} for {price}. Whisper to book."
-local DefaultWhisperTemplate = "Thanks! Your portal to {destination} is paid - hop in."
-local StaleDestinationToken = "your destination"
+local DefaultAnnounceSeconds = 120
+local CountPaymentsWithinSecondsOfPort = 90
+local DefaultMessage = "WTS portal {price} from {selfCities} to {cities}"
+local DefaultWhisperTemplate = "Portal up to {destination}! Thanks for your business"
 local PortalReagent = "Rune of Portals"
 local TeleportReagent = "Rune of Teleportation"
 
@@ -93,7 +92,7 @@ local function IsMage()
     return not SecretValue(classToken) and classToken == "MAGE"
 end
 
-local function CanRun()
+local function IsFortyMage()
     local level = UnitLevel("player")
     return IsMage() and PlainNumber(level) and level >= 40
 end
@@ -792,6 +791,7 @@ local function SettlePortal()
     SetCurrentCustomer(nil)
 end
 
+// TODO: This becomes CloseSession, 
 local function StopPortal()
     if portal then SettlePortal() end
 end
@@ -850,7 +850,7 @@ local function StartPortal(spellID, target)
         TargetMapID = target.MapID,
         OriginMapID = originMapID,
         Started = GetTime(),
-        Expires = GetTime() + (db.signalWindow or DefaultWindowSeconds),
+        Expires = GetTime() + (db.signalWindow or CountPaymentsWithinSecondsOfPort),
         Price = db.price,
         Pot = session.Pot,
         CustomerKey = session.currentKey,
@@ -867,7 +867,7 @@ local function StartPortal(spellID, target)
     PollParty()
     portalTicker = C_Timer.NewTicker(PollIntervalSeconds, PollParty)
     ChatMessage(string.format("Monitoring party transits to %s for %d seconds.", target.Name,
-        db.signalWindow or DefaultWindowSeconds))
+        db.signalWindow or CountPaymentsWithinSecondsOfPort))
     PortalPaidCheck()
     TouchActivity()
     EnsureAnnouncements()
@@ -991,7 +991,7 @@ TouchActivity = function()
 end
 
 Activate = function(manual)
-    if not CanRun() then return false end
+    if not IsFortyMage() then return false end
     session.Wallet = PlayerMoney()
     local wasActive = session.active
     session.active = true
@@ -1027,7 +1027,7 @@ end
 
 local function SetService(enabled)
     if enabled then
-        if not CanRun() then return end
+        if not IsFortyMage() then return end
         db.serviceEnabled = true
         Activate(true)
         ChatMessage("Service enabled until disabled.")
@@ -1097,7 +1097,7 @@ end
 local function WakeFromChat(text, sender)
     if not db or not db.listen or SecretValue(text) or SecretValue(sender)
             or not PlainText(text) or not PlainText(sender) then return end
-    if NameKey(sender) == playerKey or not CanRun() then return end
+    if NameKey(sender) == playerKey or not IsFortyMage() then return end
 
     local lowerText = text:lower()
     local targets = RequestedTargets(lowerText)
@@ -1216,7 +1216,7 @@ local function RegisterOptions()
 
     local function AddWindowSlider()
         local okSetting, setting = pcall(Settings.RegisterProxySetting, category, "PORTBOT_WINDOW",
-            "number", "Signal window", DefaultWindowSeconds,
+            "number", "Signal window", CountPaymentsWithinSecondsOfPort,
             function() return db.signalWindow end, function(value)
                 local snapped = math.floor((value - MinimumWindowSeconds) / 30 + 0.5) * 30
                     + MinimumWindowSeconds
@@ -1352,7 +1352,7 @@ local function InitializeDatabase()
         listen = true,
         autoAnnounce = false,
         announceInterval = DefaultAnnounceSeconds,
-        signalWindow = DefaultWindowSeconds,
+        signalWindow = CountPaymentsWithinSecondsOfPort,
         whisperWhen = "none",
         message = DefaultMessage,
         whisperTemplate = DefaultWhisperTemplate,
@@ -1361,7 +1361,6 @@ local function InitializeDatabase()
     for key, value in pairs(defaults) do
         if db[key] == nil then db[key] = value end
     end
-    if db.destination == StaleDestinationToken then db.destination = nil end
     db.customers = type(db.customers) == "table" and db.customers or {}
     db.lifetime = type(db.lifetime) == "table" and db.lifetime or {}
     db.recent = type(db.recent) == "table" and db.recent or {}
@@ -1377,7 +1376,7 @@ local function InitializeDatabase()
     end
     db.announceInterval = math.max(MinimumAnnounceSeconds,
         math.min(MaximumAnnounceSeconds, db.announceInterval))
-    if not PlainNumber(db.signalWindow) then db.signalWindow = DefaultWindowSeconds end
+    if not PlainNumber(db.signalWindow) then db.signalWindow = CountPaymentsWithinSecondsOfPort end
     db.signalWindow = math.max(MinimumWindowSeconds, math.min(MaximumWindowSeconds, db.signalWindow))
     if db.whisperWhen ~= "none" and db.whisperWhen ~= "first" and db.whisperWhen ~= "all" then
         db.whisperWhen = "none"
@@ -1514,11 +1513,11 @@ PortbotFrame:SetScript("OnEvent", function(_, event, ...)
         PortbotFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
         PortbotFrame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
         PortbotFrame:RegisterEvent("UNIT_SPELLCAST_START")
-        if db.serviceEnabled and CanRun() then Activate(true) end
+        if db.serviceEnabled and IsFortyMage() then Activate(true) end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LEVEL_UP" then
         if not IsMage() then return end
         playerKey = NameKey(FullName("player")) or playerKey
-        if db.serviceEnabled and CanRun() and not session.active then Activate(true) end
+        if db.serviceEnabled and IsFortyMage() and not session.active then Activate(true) end
     elseif event == "CHAT_MSG_CHANNEL" or event == "CHAT_MSG_SAY" or event == "CHAT_MSG_YELL"
             or event == "CHAT_MSG_WHISPER" or event == "CHAT_MSG_PARTY"
             or event == "CHAT_MSG_PARTY_LEADER" or event == "CHAT_MSG_RAID"
