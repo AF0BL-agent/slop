@@ -2,6 +2,7 @@ local AddonName = ...
 
 local AutoWakeSeconds = 600
 local PortalSeconds = 65
+local PaidWindowSeconds = 90
 local PollIntervalSeconds = 0.5
 local MinimumAnnounceSeconds = 30
 local MaximumAnnounceSeconds = 600
@@ -12,22 +13,21 @@ local DefaultDestination = "your destination"
 local DefaultAnnounceSeconds = 90
 local DefaultMessage = "Portal available: {destination} for {price}. Whisper to book."
 local DefaultWhisperTemplate = "Thanks! Your portal to {destination} is paid - hop in."
-local DefaultTradeTemplate = "Portal to {destination} available for {price}. Whisper me to book."
 
 local SecretValue = issecretvalue or function(_probedValue) return false end
 
 local PortalTargets = {
-    { Name = "Stormwind", SpellID = 10059, Level = 40, Faction = "alliance",
+    { Name = "Stormwind", SpellID = 10059, TeleportSpellID = 3561, Level = 40, Faction = "alliance",
       MapID = 84, Aliases = { "stormwind", "stormwind city", "sw", "storm" } },
-    { Name = "Ironforge", SpellID = 11416, Level = 40, Faction = "alliance",
+    { Name = "Ironforge", SpellID = 11416, TeleportSpellID = 3562, Level = 40, Faction = "alliance",
       MapID = 87, Aliases = { "ironforge", "if", "irf" } },
-    { Name = "Darnassus", SpellID = 11419, Level = 50, Faction = "alliance",
+    { Name = "Darnassus", SpellID = 11419, TeleportSpellID = 3565, Level = 50, Faction = "alliance",
       MapID = 89, Aliases = { "darnassus", "darnassus city", "darn", "darn city" } },
-    { Name = "Orgrimmar", SpellID = 11417, Level = 40, Faction = "horde",
+    { Name = "Orgrimmar", SpellID = 11417, TeleportSpellID = 3567, Level = 40, Faction = "horde",
       MapID = 85, Aliases = { "orgrimmar", "org", "ogr" } },
-    { Name = "Undercity", SpellID = 11418, Level = 40, Faction = "horde",
+    { Name = "Undercity", SpellID = 11418, TeleportSpellID = 3563, Level = 40, Faction = "horde",
       MapID = 90, Aliases = { "undercity", "uc", "ucity" } },
-    { Name = "Thunder Bluff", SpellID = 11420, Level = 50, Faction = "horde",
+    { Name = "Thunder Bluff", SpellID = 11420, TeleportSpellID = 3566, Level = 50, Faction = "horde",
       MapID = 88, Aliases = { "thunder bluff", "tb", "bluff" } },
 }
 
@@ -38,7 +38,7 @@ local ChatEvents = {
 
 local ActiveEvents = {
     "TRADE_SHOW", "TRADE_MONEY_CHANGED", "TRADE_ACCEPT_UPDATE", "TRADE_CLOSED",
-    "UI_INFO_MESSAGE", "UNIT_SPELLCAST_SUCCEEDED", "GROUP_ROSTER_UPDATE",
+    "UI_INFO_MESSAGE", "GROUP_ROSTER_UPDATE", "PLAYER_MONEY",
 }
 
 local db
@@ -57,6 +57,8 @@ local session = {
     eventsRegistered = false,
     currentKey = nil,
     currentName = nil,
+    Pot = 0,
+    Wallet = nil,
 }
 
 local TouchActivity, Activate, Deactivate, EnsureAnnouncements, RecordTransit
@@ -160,7 +162,7 @@ local function ParseMoney(text)
 end
 
 local PriceTokenPattern = "(%d+%.?%d*)(%s*)(%a*)"
-local TemplateKeys = { "whisperTemplate", "message", "tradeTemplate" }
+local TemplateKeys = { "whisperTemplate", "message" }
 
 local function ValidPriceUnit(unit)
     if unit == "" then return true end
@@ -236,7 +238,6 @@ end
 
 local function TemplateDefault(key)
     if key == "whisperTemplate" then return DefaultWhisperTemplate end
-    if key == "tradeTemplate" then return DefaultTradeTemplate end
     return DefaultMessage
 end
 
@@ -332,10 +333,9 @@ local function Customer(name, create)
     if not record and create then
         record = {
             name = Trim(name),
-            currentPortal = 0,
             transits = 0,
-            inferred = 0,
-            manual = 0,
+            paid = 0,
+            unpaid = 0,
             payments = 0,
             totalPaid = 0,
             lastUsed = 0,
@@ -344,12 +344,16 @@ local function Customer(name, create)
         db.customers[key] = record
     end
     if record then
-        record.currentPortal = record.currentPortal or record.credit or 0
         record.transits = record.transits or record.visits or 0
         record.totalPaid = record.totalPaid or record.totalReceived or 0
+        record.paid = record.paid or 0
+        record.unpaid = record.unpaid or 0
         record.credit = nil
         record.visits = nil
         record.totalReceived = nil
+        record.currentPortal = nil
+        record.inferred = nil
+        record.manual = nil
     end
     return record, key
 end
@@ -369,6 +373,31 @@ local function SortedCustomers()
     return records
 end
 
+local function ShowStats()
+    local records = SortedCustomers()
+    local revenue, topRecord = 0, nil
+    for _, record in ipairs(records) do
+        revenue = revenue + (record.totalPaid or 0)
+        if not topRecord or (record.totalPaid or 0) > (topRecord.totalPaid or 0) then
+            topRecord = record
+        end
+    end
+    ChatMessage(string.format("Stats: lifetime revenue %s; %d portals cast; %d self teleports.",
+        FormatMoney(revenue), db.portalsCast or 0, db.teleportsCast or 0))
+    if topRecord and (topRecord.totalPaid or 0) > 0 then
+        ChatMessage(string.format("Top customer: %s (%s lifetime).", topRecord.name,
+            FormatMoney(topRecord.totalPaid)))
+    end
+    local recent = {}
+    for index = 1, math.min(3, #records) do
+        local record = records[index]
+        recent[#recent + 1] = string.format("%s (%d transits: %d paid, %d unpaid)", record.name,
+            record.transits or 0, record.paid or 0, record.unpaid or 0)
+    end
+    ChatMessage(#recent > 0 and "Recent customers: " .. table.concat(recent, "; ") .. "."
+        or "No customers recorded yet.")
+end
+
 local function SetCurrentCustomer(name)
     local key = NameKey(name)
     session.currentKey = key
@@ -377,6 +406,45 @@ end
 
 local function CurrentCustomer()
     return session.currentKey and db.customers[session.currentKey] or nil
+end
+
+local function MarkPortalPaid()
+    if not portal or portal.PaidCounted then return end
+    portal.PaidCounted = true
+    local upgraded = false
+    for _, entry in pairs(portal.Counted) do
+        if not entry.Paid and entry.Record then
+            entry.Paid = true
+            entry.Record.paid = (entry.Record.paid or 0) + 1
+            entry.Record.unpaid = math.max(0, (entry.Record.unpaid or 0) - 1)
+            upgraded = true
+        end
+    end
+    local record = CurrentCustomer()
+    local countedNew = false
+    if record then
+        ChatMessage(record.name .. ": this portal is paid.", 0.4, 1.0, 0.4)
+        if SOUNDKIT and SOUNDKIT.RAID_WARNING then
+            pcall(PlaySound, SOUNDKIT.RAID_WARNING)
+        end
+        if PlainText(db.whisperTemplate) and not ChatMessagingLocked() then
+            SendChatLine(RenderTemplate(db.whisperTemplate), "WHISPER", nil, record.name)
+        end
+        if not portal.Counted[session.currentKey] then
+            RecordTransit(record.name, true)
+            countedNew = true
+        end
+    else
+        ChatMessage("This portal is paid.", 0.4, 1.0, 0.4)
+    end
+    if upgraded and not countedNew then ShowStats() end
+end
+
+local function PortalPaidCheck()
+    if not portal or portal.PaidCounted then return end
+    if portal.Pot >= portal.Price and GetTime() - portal.Started <= PaidWindowSeconds then
+        MarkPortalPaid()
+    end
 end
 
 local function ReadMoneyValue(readFunction)
@@ -390,6 +458,22 @@ local function PlayerMoney()
     local readable, value = pcall(GetMoney)
     if readable and PlainNumber(value) then return value end
     return nil
+end
+
+local function NoteWallet()
+    local now = PlayerMoney()
+    if not now then return end
+    local last = session.Wallet
+    session.Wallet = now
+    if not last then return end
+    local gain = now - last
+    if gain <= 0 then return end
+    if portal then
+        portal.Pot = portal.Pot + gain
+        PortalPaidCheck()
+    else
+        session.Pot = session.Pot + gain
+    end
 end
 
 local function TradeTargetName()
@@ -407,6 +491,13 @@ local function PortalTargetBySpellID(spellID)
         if target.SpellID == spellID then return target end
     end
     return nil
+end
+
+local function IsTeleportSpell(spellID)
+    for _, target in ipairs(PortalTargets) do
+        if target.TeleportSpellID == spellID then return true end
+    end
+    return false
 end
 
 local function PlayerFaction()
@@ -445,26 +536,19 @@ local function CommitTrade(completedTrade, amount)
     if amount <= 0 or not completedTrade.name then return end
 
     local record = Customer(completedTrade.name, true)
-    local wasPaid = (record.currentPortal or 0) >= db.price
-    record.currentPortal = (record.currentPortal or 0) + amount
     record.payments = (record.payments or 0) + 1
     record.totalPaid = (record.totalPaid or 0) + amount
     record.lastPayment = time()
     completedTrade.finalAmount = amount
-    local isPaid = (record.currentPortal or 0) >= db.price
-
-    ChatMessage(string.format("%s paid %s; this portal is %s / %s; lifetime total %s.",
-        record.name, FormatMoney(amount), FormatMoney(record.currentPortal),
-        FormatMoney(db.price), FormatMoney(record.totalPaid)))
-    if not wasPaid and isPaid then
-        ChatMessage(record.name .. ": this portal is paid.", 0.4, 1.0, 0.4)
-        if SOUNDKIT and SOUNDKIT.RAID_WARNING then
-            pcall(PlaySound, SOUNDKIT.RAID_WARNING)
-        end
-        if PlainText(db.whisperTemplate) and not ChatMessagingLocked() then
-            SendChatLine(RenderTemplate(db.whisperTemplate), "WHISPER", nil, record.name)
-        end
+    if portal then
+        ChatMessage(string.format("%s paid %s; portal pot %s of %s; lifetime total %s.",
+            record.name, FormatMoney(amount), FormatMoney(portal.Pot),
+            FormatMoney(portal.Price), FormatMoney(record.totalPaid)))
+    else
+        ChatMessage(string.format("%s paid %s; lifetime total %s.",
+            record.name, FormatMoney(amount), FormatMoney(record.totalPaid)))
     end
+    PortalPaidCheck()
     TouchActivity()
 end
 
@@ -553,56 +637,35 @@ local function CloseTrade()
     FinishTradeSoon(closingTrade)
 end
 
-RecordTransit = function(name, source)
+RecordTransit = function(name, paid)
     if not session.active then return false end
+    local key = NameKey(name)
+    if not key or (portal and portal.Counted[key]) then return false end
     local record = Customer(name, true)
     if not record then return false end
     SetCurrentCustomer(record.name)
 
     local now = time()
     if record.lastUsed and now - record.lastUsed < 15 then
-        if source == "manual" and record.lastSource ~= "manual" then
-            record.inferred = math.max(0, (record.inferred or 0) - 1)
-            record.manual = (record.manual or 0) + 1
-            record.lastSource = "manual"
-            ChatMessage(record.name .. "'s latest transit is now marked manual.")
-        else
-            ChatMessage("Duplicate portal transit for " .. record.name .. " ignored.")
-        end
+        ChatMessage("Duplicate portal transit for " .. record.name .. " ignored.")
         return false
     end
 
     record.transits = (record.transits or 0) + 1
-    record.lastUsed = now
-    record.lastSource = source
-    if source == "manual" then
-        record.manual = (record.manual or 0) + 1
+    if paid then
+        record.paid = (record.paid or 0) + 1
     else
-        record.inferred = (record.inferred or 0) + 1
+        record.unpaid = (record.unpaid or 0) + 1
     end
-    record.currentPortal = 0
+    record.lastUsed = now
+    if portal then portal.Counted[key] = { Paid = paid, Record = record } end
 
     ChatMessage(string.format("%s transit #%d (%s); lifetime total %s.%s", record.name,
-        record.transits, source == "manual" and "manual" or "inferred from party transit",
-        FormatMoney(record.totalPaid),
+        record.transits, paid and "paid" or "unpaid", FormatMoney(record.totalPaid),
         record.transits > 1 and " repeat customer" or ""))
+    if paid then ShowStats() end
     TouchActivity()
     return true
-end
-
-local function RecordTargetTransit()
-    local targetExists, exists = pcall(UnitExists, "target")
-    local targetIsPlayer, isPlayer = pcall(UnitIsPlayer, "target")
-    if not targetExists or not exists or not targetIsPlayer or not isPlayer then
-        ChatMessage("Target the player who used the portal first.")
-        return
-    end
-    local name = FullName("target")
-    if not name then
-        ChatMessage("The target name is not readable.")
-        return
-    end
-    RecordTransit(name, "manual")
 end
 
 local function UnitMap(unit)
@@ -642,7 +705,12 @@ local function StopPortal()
         portalTicker:Cancel()
         portalTicker = nil
     end
-    portal = nil
+    if portal then
+        PortalPaidCheck()
+        portal = nil
+        SetCurrentCustomer(nil)
+    end
+    session.Pot = 0
 end
 
 local function PollParty()
@@ -667,7 +735,7 @@ local function PollParty()
                     and PlainNumber(mapID) and mapID ~= entry.MapID then
                 if mapID == portal.TargetMapID then
                     entry.Recorded = true
-                    RecordTransit(entry.Name, "inferred")
+                    RecordTransit(entry.Name, portal.Pot >= portal.Price)
                 else
                     entry.Disqualified = true
                 end
@@ -686,6 +754,7 @@ local function StartPortal(spellID)
     if not session.active then return end
     local target = PortalTargetBySpellID(spellID)
     if not target then return end
+    local carriedPot = session.currentKey and session.Pot or 0
     StopPortal()
     db.destination = target.Name
     local originMapID = UnitMap("player")
@@ -700,11 +769,16 @@ local function StartPortal(spellID)
         OriginMapID = originMapID,
         Started = GetTime(),
         Expires = GetTime() + PortalSeconds,
+        Price = db.price,
+        Pot = carriedPot,
         Tracked = {},
+        Counted = {},
+        PaidCounted = false,
     }
     PollParty()
     portalTicker = C_Timer.NewTicker(PollIntervalSeconds, PollParty)
     ChatMessage("Monitoring nearby party members for transits to " .. target.Name .. ".")
+    PortalPaidCheck()
     TouchActivity()
     EnsureAnnouncements()
 end
@@ -722,11 +796,19 @@ ChatMessagingLocked = function()
     return readable and not SecretValue(locked) and locked == true
 end
 
-local TradeChannelNames = { "Trade - Services", "Trade Services", "Trade - City", "Trade", "LookingForGroup" }
+local AdChannelOrder = { "say", "yell", "general", "trade", "trade (services)" }
+local AdChannels = {
+    say = { Label = "Say", Type = "SAY" },
+    yell = { Label = "Yell", Type = "YELL" },
+    general = { Label = "General", Type = "CHANNEL", Names = { "General" } },
+    trade = { Label = "Trade", Type = "CHANNEL", Names = { "Trade", "Trade - City", "LookingForGroup" } },
+    ["trade (services)"] = { Label = "Trade (Services)", Type = "CHANNEL",
+        Names = { "Trade - Services", "Trade Services" } },
+}
 
-local function TradeChannelID()
+local function ChannelIDByName(names)
     if not GetChannelName then return nil end
-    for _, channelName in ipairs(TradeChannelNames) do
+    for _, channelName in ipairs(names) do
         local readable, channelID = pcall(GetChannelName, channelName)
         if readable and PlainNumber(channelID) and channelID > 0 then return channelID end
     end
@@ -762,12 +844,21 @@ local function SendAnnouncement(automatic)
         if not automatic then ChatMessage("No chat-send API is available.") end
         return
     end
-    SendChatLine(RenderTemplate(db.message), "SAY")
-    local tradeChannelID = TradeChannelID()
-    if tradeChannelID then
-        SendChatLine(RenderTemplate(db.tradeTemplate), "CHANNEL", tradeChannelID)
-    elseif not automatic then
-        ChatMessage("Join the Trade (Services) channel to post there.")
+    local adChannel = AdChannels[db.adChannel] or AdChannels.say
+    local text = RenderTemplate(db.message)
+    if text == "" then
+        if not automatic then ChatMessage("The ad message template is empty.") end
+        return
+    end
+    if adChannel.Type == "CHANNEL" then
+        local channelID = ChannelIDByName(adChannel.Names)
+        if channelID then
+            SendChatLine(text, "CHANNEL", channelID)
+        elseif not automatic then
+            ChatMessage("Join the " .. adChannel.Label .. " channel to post there.")
+        end
+    else
+        SendChatLine(text, adChannel.Type)
     end
 end
 
@@ -822,6 +913,7 @@ end
 
 Activate = function(manual)
     if not CanRun() then return false end
+    session.Wallet = PlayerMoney()
     local wasActive = session.active
     session.active = true
     session.manual = manual
@@ -1049,6 +1141,26 @@ local function RegisterOptions()
         end, tooltip)
     end
 
+    local function AddAdChannelDropdown()
+        local okSetting, setting = pcall(Settings.RegisterProxySetting, category, "PORTBOT_AD_CHANNEL",
+            "string", "Ad channel", "say",
+            function() return db.adChannel end,
+            function(value) if AdChannels[value or ""] then db.adChannel = value end end)
+        if not okSetting or not setting then return end
+        local function controlText()
+            if not Settings.CreateControlTextContainer then return nil end
+            local ok, container = pcall(Settings.CreateControlTextContainer)
+            if not ok or not container then return nil end
+            for _, name in ipairs(AdChannelOrder) do
+                pcall(container.Add, container, name, AdChannels[name].Label)
+            end
+            local okData, data = pcall(container.GetData, container)
+            return okData and data or nil
+        end
+        pcall(Settings.CreateDropdown, category, setting, controlText,
+            "Channel for /portbot ad and automatic announcements.")
+    end
+
     AddHeader("Portal service")
     AddCheckbox("PORTBOT_SERVICE", "Service enabled", "Keep Portbot awake and tracking until disabled.",
         function() return db.serviceEnabled == true end, function(value) SetService(value) end)
@@ -1070,11 +1182,11 @@ local function RegisterOptions()
     AddHeader("Messages")
     AddTemplateButton("whisperTemplate", "Customer whisper",
         "Whispered to the customer when this portal becomes paid. Tokens: {destination}, {price}.")
-    AddTemplateButton("message", "Say channel", "Posted to /say. Tokens: {destination}, {price}.")
-    AddTemplateButton("tradeTemplate", "Trade (Services) channel",
-        "Posted to the Trade (Services) channel when joined. Tokens: {destination}, {price}.")
+    AddTemplateButton("message", "Ad message",
+        "Posted to the selected ad channel. Tokens: {destination}, {price}.")
+    AddAdChannelDropdown()
     AddCheckbox("PORTBOT_ANNOUNCE", "Automatic announcements",
-        "Repeat the say and Trade (Services) messages while awake.",
+        "Repeat the ad message on the selected channel while awake.",
         function() return db.autoAnnounce == true end, function(value)
             db.autoAnnounce = value == true
             EnsureAnnouncements(true)
@@ -1101,7 +1213,9 @@ local function InitializeDatabase()
         announceInterval = DefaultAnnounceSeconds,
         message = DefaultMessage,
         whisperTemplate = DefaultWhisperTemplate,
-        tradeTemplate = DefaultTradeTemplate,
+        adChannel = "say",
+        portalsCast = 0,
+        teleportsCast = 0,
     }
     for key, value in pairs(defaults) do
         if db[key] == nil then db[key] = value end
@@ -1115,6 +1229,7 @@ local function InitializeDatabase()
     if not PlainText(db.destination) or Trim(db.destination) == "" then
         db.destination = DefaultDestination
     end
+    if not PlainText(db.adChannel) or not AdChannels[db.adChannel] then db.adChannel = "say" end
     if not PlainText(db.message) or Trim(db.message) == "" then db.message = DefaultMessage end
 end
 
@@ -1122,17 +1237,22 @@ local function ShowStatus()
     local stateText = session.active
         and (session.manual and "active (manual)" or "active (WTB wake)")
         or "sleeping"
-    ChatMessage(string.format("%s; price %s; destination %s.", stateText,
-        FormatMoney(db.price), db.destination))
+    local adChannel = AdChannels[db.adChannel]
+    ChatMessage(string.format("%s; price %s; ad channel %s; destination %s.", stateText,
+        FormatMoney(db.price), adChannel and adChannel.Label or db.adChannel, db.destination))
     ChatMessage("WTB wake: " .. (db.listen and "on" or "off")
         .. "; auto chat: " .. (db.autoAnnounce and "on" or "off")
         .. "; interval " .. db.announceInterval .. "s.")
+    if portal then
+        ChatMessage(string.format("Portal pot %s of %s%s; monitoring transits to %s.",
+            FormatMoney(portal.Pot), FormatMoney(portal.Price),
+            portal.PaidCounted and " PAID" or " unpaid", portal.Destination))
+    end
     local record = CurrentCustomer()
     if record then
-        ChatMessage(string.format("%s: current portal %s%s; lifetime %s; %d transits.",
-            record.name, FormatMoney(record.currentPortal),
-            (record.currentPortal or 0) >= db.price and " PAID" or " unpaid",
-            FormatMoney(record.totalPaid), record.transits or 0))
+        ChatMessage(string.format("%s: %d transits (%d paid, %d unpaid); lifetime %s.",
+            record.name, record.transits or 0, record.paid or 0, record.unpaid or 0,
+            FormatMoney(record.totalPaid)))
     end
 end
 
@@ -1148,26 +1268,25 @@ local function PrintCustomers()
             ChatMessage("... " .. (#records - 20) .. " more.")
             break
         end
-        ChatMessage(string.format("%s: %d transits, current portal %s%s, lifetime %s.",
-            record.name, record.transits or 0, FormatMoney(record.currentPortal),
-            (record.currentPortal or 0) >= db.price and " PAID" or " unpaid",
+        ChatMessage(string.format("%s: %d transits (%d paid, %d unpaid), lifetime %s.",
+            record.name, record.transits or 0, record.paid or 0, record.unpaid or 0,
             FormatMoney(record.totalPaid)))
     end
 end
 
 local function ShowHelp()
-    ChatMessage("Usage: /portbot [status|say|used|clear|customers|options|help]")
-    ChatMessage("Configure price, portals, templates and toggles in Options > AddOns > Portbot.")
+    ChatMessage("Usage: /portbot [status|ad|customers|customers stats|options|help]")
+    ChatMessage("Configure price, ad channel, portals, templates and toggles in Options > AddOns > Portbot.")
 end
 
 SLASH_PORTBOT1 = "/portbot"
 SlashCmdList["PORTBOT"] = function(message)
     if not db or not IsMage() then return end
-    local command = Trim(message):match("^(%S*)")
+    local command, rest = Trim(message):match("^(%S*)%s*(.-)%s*$")
     command = command:lower()
     if command == "" or command == "status" then
         ShowStatus()
-    elseif command == "say" then
+    elseif command == "ad" then
         SendAnnouncement(false)
     elseif command == "options" then
         if optionsCategoryID and Settings and Settings.OpenToCategory then
@@ -1175,18 +1294,8 @@ SlashCmdList["PORTBOT"] = function(message)
         else
             ChatMessage("The Options > AddOns page is unavailable.")
         end
-    elseif command == "used" then
-        RecordTargetTransit()
-    elseif command == "clear" then
-        local record = CurrentCustomer()
-        if record then
-            record.currentPortal = 0
-            ChatMessage("Cleared current portal payment for " .. record.name .. ".")
-        else
-            ChatMessage("No customer selected.")
-        end
     elseif command == "customers" then
-        PrintCustomers()
+        if rest == "stats" then ShowStats() else PrintCustomers() end
     else
         ShowHelp()
     end
@@ -1205,6 +1314,7 @@ PortbotFrame:SetScript("OnEvent", function(_, event, ...)
         end
         PortbotFrame:RegisterEvent("PLAYER_LEVEL_UP")
         PortbotFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+        PortbotFrame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
         if db.serviceEnabled and CanRun() then Activate(true) end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LEVEL_UP" then
         if not IsMage() then return end
@@ -1228,10 +1338,17 @@ PortbotFrame:SetScript("OnEvent", function(_, event, ...)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not SecretValue(arg1) and not SecretValue(arg3) and arg1 == "player"
                 and PlainNumber(arg3) then
-            StartPortal(arg3)
+            if PortalTargetBySpellID(arg3) then
+                db.portalsCast = (db.portalsCast or 0) + 1
+                StartPortal(arg3)
+            elseif IsTeleportSpell(arg3) then
+                db.teleportsCast = (db.teleportsCast or 0) + 1
+            end
         end
     elseif event == "GROUP_ROSTER_UPDATE" then
         if portal then PollParty() end
+    elseif event == "PLAYER_MONEY" then
+        NoteWallet()
     end
 end)
 PortbotFrame:RegisterEvent("ADDON_LOADED")
