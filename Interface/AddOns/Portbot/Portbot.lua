@@ -16,22 +16,22 @@ local DefaultMessage = "Portal available: {cities} for {price}. Whisper to book.
 local DefaultWhisperTemplate = "Thanks! Your portal to {destination} is paid - hop in."
 local StaleDestinationToken = "your destination"
 local PortalReagent = "Rune of Portals"
-local TeleportReagent = "Arcane Powder"
+local TeleportReagent = "Rune of Teleportation"
 
 local SecretValue = issecretvalue or function(_probedValue) return false end
 
 local PortalTargets = {
-    { Name = "Stormwind", Short = "SW", SpellID = 10059, TeleportSpellID = 3561, Level = 40, Faction = "alliance",
+    { Name = "Stormwind", Short = "SW", SpellID = 10059, TeleportSpellID = 3561, Level = 40, TeleportLevel = 20, Faction = "alliance",
       MapID = 84, Aliases = { "stormwind", "stormwind city", "sw", "storm" } },
-    { Name = "Ironforge", Short = "IF", SpellID = 11416, TeleportSpellID = 3562, Level = 40, Faction = "alliance",
+    { Name = "Ironforge", Short = "IF", SpellID = 11416, TeleportSpellID = 3562, Level = 40, TeleportLevel = 20, Faction = "alliance",
       MapID = 87, Aliases = { "ironforge", "if", "irf" } },
-    { Name = "Darnassus", Short = "Darn", SpellID = 11419, TeleportSpellID = 3565, Level = 50, Faction = "alliance",
+    { Name = "Darnassus", Short = "Darn", SpellID = 11419, TeleportSpellID = 3565, Level = 50, TeleportLevel = 30, Faction = "alliance",
       MapID = 89, Aliases = { "darnassus", "darnassus city", "darn", "darn city" } },
-    { Name = "Orgrimmar", Short = "Org", SpellID = 11417, TeleportSpellID = 3567, Level = 40, Faction = "horde",
+    { Name = "Orgrimmar", Short = "Org", SpellID = 11417, TeleportSpellID = 3567, Level = 40, TeleportLevel = 20, Faction = "horde",
       MapID = 85, Aliases = { "orgrimmar", "org", "ogr" } },
-    { Name = "Undercity", Short = "UC", SpellID = 11418, TeleportSpellID = 3563, Level = 40, Faction = "horde",
+    { Name = "Undercity", Short = "UC", SpellID = 11418, TeleportSpellID = 3563, Level = 40, TeleportLevel = 20, Faction = "horde",
       MapID = 90, Aliases = { "undercity", "uc", "ucity" } },
-    { Name = "Thunder Bluff", Short = "TB", SpellID = 11420, TeleportSpellID = 3566, Level = 50, Faction = "horde",
+    { Name = "Thunder Bluff", Short = "TB", SpellID = 11420, TeleportSpellID = 3566, Level = 50, TeleportLevel = 30, Faction = "horde",
       MapID = 88, Aliases = { "thunder bluff", "tb", "bluff" } },
 }
 
@@ -182,7 +182,7 @@ local function TemplateDefault(key)
     return DefaultMessage
 end
 
--- Templates carry {price}/{cities}/{destination} tokens, so price changes need no rewrite.
+-- Templates carry {price}/{cities}/{selfCities}/{destination} tokens, so price changes need no rewrite.
 local function ApplyPrice(newPrice)
     if not PlainNumber(newPrice) then return end
     newPrice = math.floor(newPrice)
@@ -219,7 +219,7 @@ StaticPopupDialogs["PORTBOT_SET_PRICE"] = {
 }
 
 StaticPopupDialogs["PORTBOT_EDIT_TEMPLATE"] = {
-    text = "%s template ({destination}, {price}, {cities}):",
+    text = "%s template ({destination}, {price}, {cities}, {selfCities}):",
     button1 = ACCEPT, button2 = CANCEL, hasEditBox = true, maxLetters = 255,
     OnShow = function(dialog)
         if dialog.editBox then dialog.editBox:SetText(db[dialog.data] or "") end
@@ -227,7 +227,7 @@ StaticPopupDialogs["PORTBOT_EDIT_TEMPLATE"] = {
     OnAccept = function(dialog)
         local updated = Trim(dialog.editBox and dialog.editBox:GetText() or "")
         db[dialog.data] = updated ~= "" and updated or TemplateDefault(dialog.data)
-        ChatMessage("Template updated. Tokens: {destination}, {price}, {cities}.")
+        ChatMessage("Template updated. Tokens: {destination}, {price}, {cities}, {selfCities}.")
     end,
     EditBoxOnEnterPressed = function(editBox)
         if StaticPopup_OnClick then StaticPopup_OnClick(editBox:GetParent(), 1) end
@@ -262,15 +262,16 @@ end
 local function CreditCustomer(record, feePart, tipPart)
     if not record then return end
     if feePart > 0 then record.fees = (record.fees or 0) + feePart end
-    if tipPart > 0 then record.tips = (record.tips or 0) + tipPart end
+    if tipPart > 0 then
+        record.tips = (record.tips or 0) + tipPart
+        if not db.topTipper or record.tips > (db.topTipper.tips or 0) then
+            db.topTipper = { name = record.name, tips = record.tips }
+        end
+    end
     local lifetime = db.lifetime
     lifetime.fees = (lifetime.fees or 0) + feePart
     lifetime.tips = (lifetime.tips or 0) + tipPart
     lifetime.revenue = (lifetime.revenue or 0) + feePart + tipPart
-    local total = (record.fees or 0) + (record.tips or 0)
-    if not db.topGrosser or total > (db.topGrosser.amount or 0) then
-        db.topGrosser = { name = record.name, amount = total }
-    end
 end
 
 local function PushRecent(name, kind)
@@ -303,9 +304,15 @@ local function ShowStats()
         "Transits: %d paid, %d discount, %d free; reagents used %d, Reagent-Economy skips %d.",
         lifetime.transitsPaid or 0, lifetime.transitsDiscount or 0, lifetime.transitsFree or 0,
         lifetime.reagentsUsed or 0, lifetime.reagentsSkipped or 0))
-    local top = db.topGrosser
-    if top and (top.amount or 0) > 0 then
-        ChatMessage(string.format("Top customer: %s (%s lifetime).", top.name, FormatMoney(top.amount)))
+    local topTraveler = db.topTraveler
+    if topTraveler and (topTraveler.count or 0) > 0 then
+        ChatMessage(string.format("Top traveler: %s (%d transits).",
+            topTraveler.name, topTraveler.count))
+    end
+    local topTipper = db.topTipper
+    if topTipper and (topTipper.tips or 0) > 0 then
+        ChatMessage(string.format("Top tipper: %s (%s in tips).",
+            topTipper.name, FormatMoney(topTipper.tips)))
     end
     local recent = {}
     for _, entry in ipairs(db.recent) do
@@ -367,6 +374,43 @@ local function PartyNames()
     return names
 end
 
+-- Top-customer watch: when the top traveler or top tipper joins the group, tell
+-- the mage. The first roster snapshot seeds silently; later joins announce.
+local function NoteGroupJoins()
+    local current = {}
+    for _, unit in ipairs(GroupUnitTokens()) do
+        local key = NameKey(FullName(unit))
+        if key then current[key] = true end
+    end
+    local previous = session.roster
+    session.roster = current
+    if previous == nil then return end
+    local tops = {}
+    if db.topTraveler and (db.topTraveler.count or 0) > 0 then
+        tops[#tops + 1] = { entry = db.topTraveler,
+            text = string.format("top traveler (%d transits)", db.topTraveler.count) }
+    end
+    if db.topTipper and (db.topTipper.tips or 0) > 0 then
+        tops[#tops + 1] = { entry = db.topTipper,
+            text = string.format("top tipper (%s tips)", FormatMoney(db.topTipper.tips)) }
+    end
+    local joined = {}
+    for _, top in ipairs(tops) do
+        local key = NameKey(top.entry.name)
+        if key and current[key] and not previous[key] then
+            local line = joined[key]
+            if not line then
+                line = { name = top.entry.name, texts = {} }
+                joined[key] = line
+            end
+            line.texts[#line.texts + 1] = top.text
+        end
+    end
+    for _, line in pairs(joined) do
+        ChatMessage(line.name .. " joined the group: " .. table.concat(line.texts, ", ") .. ".")
+    end
+end
+
 local function PlayerFaction()
     local firstValue, secondValue = UnitFactionGroup("player")
     for _, value in ipairs({ firstValue, secondValue }) do
@@ -401,6 +445,26 @@ local function TargetUsable(target)
     if not PlainNumber(level) or level < target.Level then return false, "level" end
     if not SpellIsKnown(target.SpellID) then return false, "untrained" end
     return true
+end
+
+-- Self teleports (Teleport: ...) gate on their own, lower level requirement;
+-- {selfCities} advertises the cities the mage can reach alone, portal spells aside.
+local function TeleportUsable(target)
+    local faction = PlayerFaction()
+    if target.Faction and faction ~= target.Faction then return false end
+    local level = UnitLevel("player")
+    if not PlainNumber(level) or level < (target.TeleportLevel or 20) then return false end
+    if not SpellIsKnown(target.TeleportSpellID) then return false end
+    return true
+end
+
+local function UsableTeleportsShort()
+    local shorts = {}
+    for _, target in ipairs(PortalTargets) do
+        if TeleportUsable(target) then shorts[#shorts + 1] = target.Short end
+    end
+    if #shorts == 0 then return "teleports" end
+    return table.concat(shorts, ", ")
 end
 
 local function UsablePortalsShort()
@@ -446,6 +510,7 @@ RenderTemplate = function(template, destination)
     end)
     rendered = rendered:gsub("{price}", function() return FormatMoney(db.price) end)
     rendered = rendered:gsub("{cities}", function() return UsablePortalsShort() end)
+    rendered = rendered:gsub("{selfCities}", function() return UsableTeleportsShort() end)
     return rendered:sub(1, 255)
 end
 
@@ -594,12 +659,6 @@ local function CountItem(name)
     return nil
 end
 
--- Reagent Economy fallback: diff bag counts around a successful cast; no drop
--- with a successful cast means the legacy talent skipped the reagent.
-local function SampleReagents()
-    return { rune = CountItem(PortalReagent), powder = CountItem(TeleportReagent) }
-end
-
 local function UnitMapPosition(unit)
     if not C_Map or not C_Map.GetPlayerMapPosition then return nil end
     local ok, first, second = pcall(C_Map.GetPlayerMapPosition, unit)
@@ -613,11 +672,14 @@ local function UnitMapPosition(unit)
     return nil
 end
 
+-- Reagent Economy fallback: diff bag counts (Rune of Portals for portals, Rune
+-- of Teleportation for teleports) between spell start and success; no drop with
+-- a successful cast means the legacy talent skipped the reagent.
 local function CountReagentUse(spellID)
     if not session.active then return end
     local pending = session.pendingCast
     local isPortal = PortalTargetBySpellID(spellID) ~= nil
-    local before = pending and (isPortal and pending.rune or pending.powder) or nil
+    local before = pending and (isPortal and pending.portal or pending.teleport) or nil
     local after = CountItem(isPortal and PortalReagent or TeleportReagent)
     if not (PlainNumber(before) and PlainNumber(after)) then return end
     local lifetime = db.lifetime
@@ -673,6 +735,9 @@ local function RecordTransit(name)
     record.transits = (record.transits or 0) + 1
     record.lastUsed = time()
     record.lastKind = "pending"
+    if not db.topTraveler or record.transits > (db.topTraveler.count or 0) then
+        db.topTraveler = { name = record.name, count = record.transits }
+    end
     ChatMessage(string.format("%s: transit #%d pending settle (pot %s of %s).", record.name,
         record.transits, FormatMoney(portal.Pot), FormatMoney(portal.Price)))
     TouchActivity()
@@ -735,7 +800,6 @@ local function PollParty()
         SettlePortal()
         return
     end
-    portal.reagentSample = SampleReagents()
     local seenKeys = {}
     for _, unit in ipairs(GroupUnitTokens()) do
         local name = FullName(unit)
@@ -794,7 +858,6 @@ local function StartPortal(spellID, target)
         Counted = {},
         Pushed = session.PaidFlag and session.currentKey
             and { [session.currentKey] = true } or {},
-        reagentSample = SampleReagents(),
     }
     session.Pot = 0
     session.FeesPaid = 0
@@ -1255,9 +1318,11 @@ local function RegisterOptions()
 
     AddHeader("Messages")
     AddTemplateButton("whisperTemplate", "Customer whisper",
-        "Whispered when this portal becomes paid. Tokens: {destination}, {price}.")
+        "Whispered when this portal becomes paid. Tokens: {destination} (e.g. Orgrimmar), "
+        .. "{price} (e.g. 1g), {cities} (e.g. Org, UC), {selfCities} (e.g. Org, UC).")
     AddTemplateButton("message", "Ad message",
-        "Posted to the selected ad channel. Tokens: {cities}, {price}, {destination}. {cities} lists all known portals, e.g. \"IF, SW\".")
+        "Posted to the selected ad channel. Tokens: {cities} (e.g. IF, SW), "
+        .. "{selfCities} (e.g. SW, IF), {destination} (e.g. Orgrimmar), {price} (e.g. 1g).")
     AddWhisperDropdown()
     AddAdChannelDropdown()
     AddCheckbox("PORTBOT_ANNOUNCE", "Automatic announcements",
@@ -1400,8 +1465,8 @@ local function SnapshotCast(spellID)
     local x, y = UnitMapPosition("player")
     session.pendingCast = {
         spellID = spellID,
-        rune = CountItem(PortalReagent),
-        powder = CountItem(TeleportReagent),
+        portal = CountItem(PortalReagent),
+        teleport = CountItem(TeleportReagent),
         x = x,
         y = y,
         at = GetTime(),
@@ -1489,6 +1554,7 @@ PortbotFrame:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "GROUP_ROSTER_UPDATE" then
         if portal then PollParty() end
+        NoteGroupJoins()
     elseif event == "PLAYER_MONEY" then
         NoteWallet()
     end
