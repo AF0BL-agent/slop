@@ -264,6 +264,8 @@ local function CreditCustomer(record, feePart, tipPart)
     if feePart > 0 then record.fees = (record.fees or 0) + feePart end
     if tipPart > 0 then
         record.tips = (record.tips or 0) + tipPart
+        -- Top tipper ranks by SUMMED tips: the running record.tips total, not
+        -- the number of tips and not any single largest tip.
         if not db.topTipper or record.tips > (db.topTipper.tips or 0) then
             db.topTipper = { name = record.name, tips = record.tips }
         end
