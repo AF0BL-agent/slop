@@ -9,12 +9,11 @@ local DEADZONE = 0.25
 local MODES = { "strafes", "turns" }
 local DEFAULT_MODE = "strafes"
 local ROW_LABEL = "left stick left/right while auto running"
-local NOTE_TEXT = "While auto running, left/right steers like the arrow keys and backward stops. Pushing forward is movement input to the engine and still ends auto run."
+local DROPDOWN_DESCRIPTION = "strafes is stock behavior. turns steers left/right like the arrow keys while auto running and backward stops auto run. A forward push is movement input to the engine and still ends auto run."
 
 local db
 local active = false
 local enterT, exitT = 0, 0
-local UIRefresh
 
 local function SetCVarSafe(name, value)
     local ok, res = pcall(SetCVar, name, value)
@@ -48,13 +47,6 @@ local function Leave()
     active = false
     exitT = 0
     RestoreSaved()
-end
-
-local function SetMode(mode)
-    if not db then return end
-    db.mode = mode == "turns" and "turns" or DEFAULT_MODE
-    if db.mode ~= "turns" and active then Leave() end
-    if UIRefresh then UIRefresh() end
 end
 
 local function LeftStick()
@@ -123,117 +115,42 @@ local function OnTick()
 end
 
 local function BuildSettings()
-    if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then
-        print("ControllerFoibles: settings API unavailable, /dump ControllerFoiblesDB.mode to change it")
+    if not Settings then return end
+    if not (Settings.VarType and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnSetting and Settings.RegisterAddOnCategory) then
+        print("ControllerFoibles: settings API unavailable, edit ControllerFoiblesDB.mode")
         return
     end
-
-    local panel = CreateFrame("Frame", "ControllerFoiblesPanel")
-    panel:Hide()
-
-    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -16)
-    title:SetText(ADDON_NAME)
-
-    local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-    note:SetWidth(560)
-    note:SetJustifyH("LEFT")
-    note:SetText(NOTE_TEXT)
-
-    local label = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -92)
-    label:SetText(ROW_LABEL)
-
-    local dropWidth, dropHeight = 200, 22
-
-    local button = CreateFrame("Button", nil, panel)
-    button:SetSize(dropWidth, dropHeight)
-    button:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -24, -86)
-
-    local function HasAtlas(atlas)
-        return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) ~= nil
-    end
-
-    local bar = button:CreateTexture(nil, "BACKGROUND")
-    if HasAtlas("common-dropdown-textholder") then
-        bar:SetAtlas("common-dropdown-textholder")
-        bar:SetPoint("TOPLEFT", button, "TOPLEFT", -7, 7)
-        bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 7, -7)
-    else
-        bar:SetColorTexture(0, 0, 0, 0.4)
-        bar:SetAllPoints(button)
-    end
-
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetColorTexture(1, 1, 1, 0.12)
-    highlight:SetAllPoints(bar)
-
-    local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    text:SetPoint("LEFT", button, "LEFT", 8, 0)
-
-    if HasAtlas("common-dropdown-a-button") then
-        local arrow = button:CreateTexture(nil, "OVERLAY")
-        arrow:SetAtlas("common-dropdown-a-button")
-        arrow:SetSize(18, 18)
-        arrow:SetPoint("RIGHT", button, "RIGHT", -6, 0)
-    end
-
-    local catcher = CreateFrame("Button", nil, UIParent)
-    catcher:SetFrameStrata("TOOLTIP")
-    catcher:SetAllPoints(UIParent)
-    catcher:Hide()
-
-    local list = CreateFrame("Frame", nil, catcher)
-    list:SetSize(dropWidth + 8, dropHeight * #MODES + 8)
-    list:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 7, -4)
-    local listBackground = list:CreateTexture(nil, "BACKGROUND")
-    listBackground:SetColorTexture(0.05, 0.05, 0.05, 0.95)
-    listBackground:SetAllPoints(list)
-
-    local entryTexts = {}
-    local refresh = function()
-        local mode = db and db.mode or DEFAULT_MODE
-        text:SetText(mode)
-        for name, entryText in pairs(entryTexts) do
-            entryText:SetFontObject(name == mode and "GameFontHighlight" or "GameFontNormal")
-        end
-    end
-    UIRefresh = refresh
-
-    for index, mode in ipairs(MODES) do
-        local entry = CreateFrame("Button", nil, list)
-        entry:SetSize(dropWidth, dropHeight)
-        entry:SetPoint("TOPLEFT", list, "TOPLEFT", 4, -4 - dropHeight * (index - 1))
-        local entryHighlight = entry:CreateTexture(nil, "HIGHLIGHT")
-        entryHighlight:SetColorTexture(1, 1, 1, 0.15)
-        entryHighlight:SetAllPoints(entry)
-        local entryText = entry:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        entryText:SetPoint("LEFT", entry, "LEFT", 6, 0)
-        entryText:SetText(mode)
-        entryTexts[mode] = entryText
-        entry:SetScript("OnClick", function()
-            SetMode(mode)
-            catcher:Hide()
-        end)
-    end
-    refresh()
-
-    catcher:SetScript("OnClick", function() catcher:Hide() end)
-    button:SetScript("OnClick", function()
-        if catcher:IsShown() then
-            catcher:Hide()
-        else
-            refresh()
-            catcher:Show()
-        end
+    local categoryCreated, category = pcall(Settings.RegisterVerticalLayoutCategory, ADDON_NAME)
+    if not categoryCreated or not category then return end
+    local settingCreated, setting = pcall(Settings.RegisterAddOnSetting, category,
+        ADDON_NAME .. ".mode", "mode", db, type(DEFAULT_MODE), ROW_LABEL, DEFAULT_MODE)
+    if not settingCreated or not setting then return end
+    pcall(setting.SetValueChangedCallback, setting, function()
+        if db.mode ~= "turns" and active then Leave() end
     end)
-
-    function panel.OnRefresh() refresh() end
-    function panel.OnDefault() SetMode(DEFAULT_MODE) end
-
-    local category = Settings.RegisterCanvasLayoutCategory(panel, ADDON_NAME)
-    Settings.RegisterAddOnCategory(category)
+    local dropdownBuilt = false
+    local createDropdown = Settings.CreateDropdown or Settings.CreateDropDown
+    if createDropdown and Settings.CreateControlTextContainer then
+        local optionsCreated, options = pcall(function()
+            local container = Settings.CreateControlTextContainer()
+            for _, mode in ipairs(MODES) do
+                container:Add(mode, mode)
+            end
+            return container:GetData()
+        end)
+        if optionsCreated and options then
+            local dropdownCreated, dropdown = pcall(createDropdown, category, setting,
+                function() return options end, DROPDOWN_DESCRIPTION)
+            dropdownBuilt = dropdownCreated and dropdown ~= nil
+        end
+    end
+    if not dropdownBuilt then
+        print("ControllerFoibles: dropdown control unavailable, edit ControllerFoiblesDB.mode")
+    end
+    local registered, registrationResult = pcall(Settings.RegisterAddOnCategory, category)
+    if not registered then
+        print("ControllerFoibles: settings registration failed:", registrationResult)
+    end
 end
 
 local f = CreateFrame("Frame")

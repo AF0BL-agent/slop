@@ -7,6 +7,8 @@ Changes what the left stick does while the character is auto running. Options > 
 
 ## How it works
 
+The settings page uses the standard vertical layout, so it is navigable with a controller.
+
 While auto running (and only then) the addon sets `GamePadTankTurnSpeed` to `1`, which makes the stick's left/right axis turn the character tank-style instead of moving sideways; tank-style turning does not end auto run. The previous value is saved and restored when auto run ends, combat starts, or the option changes, so the addon never leaves the CVar behind.
 
 Auto run is detected with `IsAutoRepeat("AUTO_RUN")`; on clients where that is unreadable the addon falls back to "moving with the left stick released". `GetUnitSpeed` and stick axes are guarded against secret values.
