@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: ControllerFoibles
+## Notes: Left stick steers instead of strafing while auto running
+## Author: AF0BL-agent
+## Version: 1.0.0
+## License: All rights reserved
+## SavedVariables: ControllerFoiblesDB
+ControllerFoibles.lua
