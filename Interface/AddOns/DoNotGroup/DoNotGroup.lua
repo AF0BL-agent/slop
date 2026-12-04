@@ -12,11 +12,47 @@ local function ChatMessage(text, red, green, blue)
 end
 
 local function CapitalizeName(name)
-    return name:sub(1, 1):upper() .. name:sub(2)
+    local capitalizedName = name:gsub("(%S+)", function(word)
+        return word:sub(1, 1):upper() .. word:sub(2):lower()
+    end)
+    return capitalizedName
 end
 
 local function LowerCaseName(name)
     return name:lower()
+end
+
+local function QuotedName(commandArguments)
+    return commandArguments:match('^"([^"]+)"')
+end
+
+local function SplitNameAndRemainder(commandArguments)
+    local firstName, secondName, remainder = commandArguments:match("^(%S+)%s*(%S*)%s*(.-)$")
+    if not firstName then
+        return nil, nil
+    end
+    if secondName == "" then
+        return firstName, remainder
+    end
+    return firstName .. " " .. secondName, remainder
+end
+
+local function LookupCandidates(commandArguments)
+    local candidates = {}
+    local quotedName = QuotedName(commandArguments)
+    if quotedName then
+        candidates[#candidates + 1] = quotedName
+        return candidates
+    end
+    local firstName, secondName = commandArguments:match("^(%S+)%s*(%S*)")
+    if not firstName then
+        return candidates
+    end
+    if secondName ~= "" then
+        candidates[#candidates + 1] = firstName .. " " .. secondName
+    end
+    candidates[#candidates + 1] = firstName
+    return candidates
 end
 
 local function PlayerName()
@@ -135,9 +171,16 @@ local function PrintCombinedList()
 end
 
 local function AddEntry(commandArguments)
-    local targetName, reason = commandArguments:match("^(%S+)%s*(.-)$")
+    local quotedName = QuotedName(commandArguments)
+    local targetName, reason
+    if quotedName then
+        targetName = quotedName
+        reason = commandArguments:match('^"[^"]+"%s*(.-)$')
+    else
+        targetName, reason = SplitNameAndRemainder(commandArguments)
+    end
     if not targetName then
-        ChatMessage("Usage: /dng add <name> <reason> - the reason is optional")
+        ChatMessage("Usage: /dng add <name> <reason> - the reason is optional; quote one-word names before a reason")
         return
     end
     local displayName = CapitalizeName(targetName)
@@ -151,23 +194,32 @@ local function AddEntry(commandArguments)
 end
 
 local function RemoveEntry(commandArguments)
-    local targetName = commandArguments:match("^(%S+)")
-    if not targetName then
+    local candidates = LookupCandidates(commandArguments)
+    if #candidates == 0 then
         ChatMessage("Usage: /dng remove <name>")
         return
     end
-    local lowerName = LowerCaseName(targetName)
-    local sharedEntry = SharedList.entries[lowerName]
-    if not sharedEntry then
-        ChatMessage("DoNotGroup: " .. CapitalizeName(targetName) .. " is not on the shared do-not-group list")
-        return
+    for _, candidateName in ipairs(candidates) do
+        local lowerName = LowerCaseName(candidateName)
+        local sharedEntry = SharedList.entries[lowerName]
+        if sharedEntry then
+            SharedList.entries[lowerName] = nil
+            ChatMessage("DoNotGroup: " .. sharedEntry.name .. " removed from the shared do-not-group list")
+            return
+        end
     end
-    SharedList.entries[lowerName] = nil
-    ChatMessage("DoNotGroup: " .. sharedEntry.name .. " removed from the shared do-not-group list")
+    ChatMessage("DoNotGroup: " .. CapitalizeName(candidates[1]) .. " is not on the shared do-not-group list")
 end
 
 local function SetReason(commandArguments)
-    local targetName, reason = commandArguments:match("^(%S+)%s*(.-)$")
+    local quotedName = QuotedName(commandArguments)
+    local targetName, reason
+    if quotedName then
+        targetName = quotedName
+        reason = commandArguments:match('^"[^"]+"%s*(.-)$')
+    else
+        targetName, reason = SplitNameAndRemainder(commandArguments)
+    end
     if not targetName then
         ChatMessage("Usage: /dng reason <name> <reason>")
         return
@@ -182,16 +234,23 @@ local function SetReason(commandArguments)
 end
 
 local function PrintCheck(commandArguments)
-    local targetName = commandArguments:match("^(%S+)")
-    if not targetName then
+    local candidates = LookupCandidates(commandArguments)
+    if #candidates == 0 then
         ChatMessage("Usage: /dng check <name>")
         return
     end
-    local lowerName = LowerCaseName(targetName)
-    local sharedEntry = SharedList.entries[lowerName]
-    local ignoreEntry = GetIgnoreEntries()[lowerName]
+    local sharedEntry = nil
+    local ignoreEntry = nil
+    for _, candidateName in ipairs(candidates) do
+        local lowerName = LowerCaseName(candidateName)
+        sharedEntry = SharedList.entries[lowerName]
+        ignoreEntry = GetIgnoreEntries()[lowerName]
+        if sharedEntry or ignoreEntry then
+            break
+        end
+    end
     if not sharedEntry and not ignoreEntry then
-        ChatMessage("DoNotGroup: " .. CapitalizeName(targetName) .. " is not on the shared list or this character's ignore list")
+        ChatMessage("DoNotGroup: " .. CapitalizeName(candidates[1]) .. " is not on the shared list or this character's ignore list")
         return
     end
     ChatMessage("DoNotGroup: " .. ((sharedEntry and sharedEntry.name) or ignoreEntry.name))
@@ -279,7 +338,7 @@ end
 
 local function PrintHelp()
     ChatMessage("DoNotGroup: shared do-not-group list combined with this character's ignore list")
-    ChatMessage("Usage: /dng add <name> <reason> - add or update a shared entry, reason optional")
+    ChatMessage("Usage: /dng add <name> <reason> - add or update a shared entry, reason optional; quote one-word names before a reason")
     ChatMessage("Usage: /dng remove <name> - remove a shared entry")
     ChatMessage("Usage: /dng reason <name> <reason> - change the reason on a shared entry")
     ChatMessage("Usage: /dng list - show the combined list")
