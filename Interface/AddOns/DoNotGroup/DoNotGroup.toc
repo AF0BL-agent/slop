@@ -2,6 +2,6 @@
 ## Title: DoNotGroup
 ## Notes: Shared do-not-group list with reasons, combined with each character's ignore list
 ## Author: AF0BL-agent
-## Version: 1.0
+## Version: 1.1
 
 DoNotGroup.lua
