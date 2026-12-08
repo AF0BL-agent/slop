@@ -106,6 +106,7 @@ local function FindLeftStickConfig(config)
 end
 
 local function WriteLeftStickDeadzoneY(value)
+    if UnitAffectingCombat("player") then return false end
     if not (C_GamePad and C_GamePad.GetConfig and C_GamePad.SetConfig) then return false end
     local configID = SingleConfigID()
     if not configID then return false end
@@ -155,7 +156,7 @@ local function ReassertTurnsDeadzone()
         WriteLeftStickDeadzoneY(STICK_DEADZONE_Y)
     else
         local applied = ApplyTurnsDeadzone()
-        if not applied and not deadzoneWarningShown then
+        if not applied and not deadzoneWarningShown and not UnitAffectingCombat("player") then
             deadzoneWarningShown = true
             print("ControllerFoibles: left stick vertical deadzone not adjustable on this device config")
         end
@@ -285,6 +286,6 @@ f:SetScript("OnEvent", function(_, event, arg1)
             RestoreTurnsDeadzone()
         end
     elseif event == "GAME_PAD_CONNECTED" or event == "GAME_PAD_CONFIGS_CHANGED" then
-        ReassertTurnsDeadzone()
+        C_Timer.After(0.2, ReassertTurnsDeadzone)
     end
 end)
