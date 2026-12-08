@@ -2,6 +2,13 @@ local ADDON_NAME = ...
 
 local TANK_CVAR = "GamePadTankTurnSpeed"
 local TANK_VALUE = "1"
+local RUN_CVAR = "GamePadRunThreshold"
+local RUN_VALUE = "0"
+local STICK_DEADZONE_Y = 0.5
+local SETTINGS = {
+    { name = TANK_CVAR, value = TANK_VALUE },
+    { name = RUN_CVAR, value = RUN_VALUE },
+}
 local TICK_SECONDS = 0.1
 local ENTER_TICKS = 3
 local EXIT_TICKS = 3
@@ -9,11 +16,12 @@ local DEADZONE = 0.25
 local MODES = { "strafes", "turns" }
 local DEFAULT_MODE = "strafes"
 local ROW_LABEL = "left stick left/right while auto running"
-local DROPDOWN_DESCRIPTION = "strafes is stock behavior. turns steers left/right like the arrow keys while auto running and backward stops auto run. A forward push is movement input to the engine and still ends auto run."
+local DROPDOWN_DESCRIPTION = "strafes is stock behavior. turns steers left/right like the arrow keys while auto running, always at run speed, and raises the left stick's vertical deadzone so accidental tilts do not break auto run. A firm backward push still stops, a firm forward push still ends auto run."
 
 local db
 local active = false
 local enterT, exitT = 0, 0
+local deadzoneWarningShown = false
 
 local function SetCVarSafe(name, value)
     local ok, res = pcall(SetCVar, name, value)
@@ -37,9 +45,13 @@ local function Enter()
     active = true
     enterT, exitT = 0, 0
     db.saved = db.saved or {}
-    local previous = GetCVar(TANK_CVAR)
-    if previous ~= nil then db.saved[TANK_CVAR] = previous end
-    SetCVarSafe(TANK_CVAR, TANK_VALUE)
+    for _, setting in ipairs(SETTINGS) do
+        local previous = GetCVar(setting.name)
+        if previous ~= nil and db.saved[setting.name] == nil then
+            db.saved[setting.name] = previous
+        end
+        SetCVarSafe(setting.name, setting.value)
+    end
 end
 
 local function Leave()
@@ -67,6 +79,87 @@ local function AutorunFlag()
         return value == true or value == 1
     end
     return nil
+end
+
+local function SingleConfigID()
+    if not (C_GamePad and C_GamePad.GetAllConfigIDs) then return nil end
+    local ok, configIDs = pcall(C_GamePad.GetAllConfigIDs)
+    if not ok or type(configIDs) ~= "table" or #configIDs ~= 1 then return nil end
+    return configIDs[1]
+end
+
+local function LeftStickConfigName()
+    if C_GamePad and C_GamePad.StickIndexToConfigName then
+        local ok, stickName = pcall(C_GamePad.StickIndexToConfigName, 1)
+        if ok and type(stickName) == "string" then return stickName end
+    end
+    return "PADLSTICK"
+end
+
+local function FindLeftStickConfig(config)
+    if type(config) ~= "table" or type(config.stickConfigs) ~= "table" then return nil end
+    local stickName = LeftStickConfigName()
+    for _, candidate in ipairs(config.stickConfigs) do
+        if candidate.stick == stickName then return candidate end
+    end
+    return nil
+end
+
+local function WriteLeftStickDeadzoneY(value)
+    if not (C_GamePad and C_GamePad.GetConfig and C_GamePad.SetConfig) then return false end
+    local configID = SingleConfigID()
+    if not configID then return false end
+    local got, config = pcall(C_GamePad.GetConfig, configID)
+    if not got then return false end
+    local stickConfig = FindLeftStickConfig(config)
+    if not stickConfig then return false end
+    if stickConfig.deadzoneY == value then return true end
+    stickConfig.deadzoneY = value
+    local written = pcall(C_GamePad.SetConfig, config)
+    if not written then return false end
+    if C_GamePad.ApplyConfigs then pcall(C_GamePad.ApplyConfigs) end
+    return true
+end
+
+local function ApplyTurnsDeadzone()
+    if db.deadzoneApplied then return true end
+    local configID = SingleConfigID()
+    if not configID then return false end
+    local got, config = pcall(C_GamePad.GetConfig, configID)
+    if not got then return false end
+    local stickConfig = FindLeftStickConfig(config)
+    if not stickConfig then return false end
+    db.deadzoneApplied = true
+    db.deadzoneYOriginal = stickConfig.deadzoneY
+    if not WriteLeftStickDeadzoneY(STICK_DEADZONE_Y) then
+        db.deadzoneApplied = nil
+        db.deadzoneYOriginal = nil
+        return false
+    end
+    return true
+end
+
+local function RestoreTurnsDeadzone()
+    if not db.deadzoneApplied then return true end
+    if WriteLeftStickDeadzoneY(db.deadzoneYOriginal) then
+        db.deadzoneApplied = nil
+        db.deadzoneYOriginal = nil
+        return true
+    end
+    return false
+end
+
+local function ReassertTurnsDeadzone()
+    if not db or db.mode ~= "turns" then return end
+    if db.deadzoneApplied then
+        WriteLeftStickDeadzoneY(STICK_DEADZONE_Y)
+    else
+        local applied = ApplyTurnsDeadzone()
+        if not applied and not deadzoneWarningShown then
+            deadzoneWarningShown = true
+            print("ControllerFoibles: left stick vertical deadzone not adjustable on this device config")
+        end
+    end
 end
 
 local function OnTick()
@@ -108,9 +201,19 @@ local function OnTick()
         end
     elseif running then
         enterT = enterT + 1
-        if enterT >= ENTER_TICKS then Enter() end
+        if enterT >= (flag ~= nil and 1 or ENTER_TICKS) then Enter() end
     else
         enterT = 0
+    end
+end
+
+local function OnModeChanged()
+    if not db then return end
+    if db.mode == "turns" then
+        ReassertTurnsDeadzone()
+    else
+        if active then Leave() end
+        RestoreTurnsDeadzone()
     end
 end
 
@@ -125,9 +228,7 @@ local function BuildSettings()
     local settingCreated, setting = pcall(Settings.RegisterAddOnSetting, category,
         ADDON_NAME .. ".mode", "mode", db, type(DEFAULT_MODE), ROW_LABEL, DEFAULT_MODE)
     if not settingCreated or not setting then return end
-    pcall(setting.SetValueChangedCallback, setting, function()
-        if db.mode ~= "turns" and active then Leave() end
-    end)
+    pcall(setting.SetValueChangedCallback, setting, OnModeChanged)
     local dropdownBuilt = false
     local createDropdown = Settings.CreateDropdown or Settings.CreateDropDown
     if createDropdown and Settings.CreateControlTextContainer then
@@ -158,19 +259,32 @@ f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("PLAYER_REGEN_DISABLED")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
+f:RegisterEvent("GAME_PAD_CONNECTED")
+f:RegisterEvent("GAME_PAD_CONFIGS_CHANGED")
 f:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         db = ControllerFoiblesDB or {}
         ControllerFoiblesDB = db
         if db.mode ~= "turns" then db.mode = DEFAULT_MODE end
         BuildSettings()
+        local deviceConnected = C_GamePad and C_GamePad.GetActiveDeviceID and C_GamePad.GetActiveDeviceID()
+        if deviceConnected then ReassertTurnsDeadzone() end
     elseif event == "PLAYER_LOGIN" and db then
         RestoreSaved()
+        RestoreTurnsDeadzone()
+        ReassertTurnsDeadzone()
         C_Timer.NewTicker(TICK_SECONDS, OnTick)
     elseif event == "PLAYER_REGEN_DISABLED" then
         enterT, exitT = 0, 0
         if active then Leave() end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if not active then RestoreSaved() end
+        RestoreSaved()
+        if db and db.mode == "turns" then
+            ReassertTurnsDeadzone()
+        else
+            RestoreTurnsDeadzone()
+        end
+    elseif event == "GAME_PAD_CONNECTED" or event == "GAME_PAD_CONFIGS_CHANGED" then
+        ReassertTurnsDeadzone()
     end
 end)
