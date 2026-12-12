@@ -6,10 +6,10 @@
 
 - Name and Added column headers sort the list; clicking the active header flips the direction.
 - Shared rows carry an editable reason box (Enter saves, Esc cancels) and an X button to remove the entry.
-- Ignored rows show the ignore note read-only.
+- Ignored rows show the ignore note read-only; hover any row for the full reason, who added it and when.
 - The filter box narrows rows by name, reason or note.
 - Adopt ignores copies this character's ignore list into the shared list.
-- Auto-decline declines group invites from anyone on the combined list; Whisper reason sends the shared entry's reason to the inviter. Both default off.
+- Auto-decline declines group invites from anyone on the combined list (off by default).
 
 ## Names
 

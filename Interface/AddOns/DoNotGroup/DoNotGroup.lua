@@ -1,10 +1,10 @@
 local ADDON_NAME = "DoNotGroup"
 local WINDOW_NAME = "DoNotGroupWindow"
 
-local WINDOW_WIDTH = 480
+local WINDOW_WIDTH = 640
 local WINDOW_HEIGHT = 440
-local ROW_WIDTH = 418
-local ROW_HEIGHT = 18
+local ROW_WIDTH = 560
+local ROW_HEIGHT = 20
 
 local SharedList
 local Settings
@@ -17,7 +17,6 @@ local addedHeaderText
 local scrollChild
 local listScrollFrame
 local autoDeclineCheck
-local whisperCheck
 local addNameInput
 local addReasonInput
 local rowFrames = {}
@@ -101,6 +100,13 @@ local function GetIgnoreEntries()
     return ignoreEntries
 end
 
+local function SharedReasonText(sharedEntry)
+    if sharedEntry.reason and sharedEntry.reason ~= "" then
+        return sharedEntry.reason
+    end
+    return "no reason given"
+end
+
 local function BuildCombinedEntries()
     local combinedEntries = {}
     for lowerName, ignoreEntry in pairs(GetIgnoreEntries()) do
@@ -169,18 +175,36 @@ local function BuildRow(combinedEntry, rowIndex)
     rowFrame:SetWidth(ROW_WIDTH)
     rowFrame:SetHeight(ROW_HEIGHT)
     rowFrame:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -((rowIndex - 1) * ROW_HEIGHT))
+    rowFrame:EnableMouse(true)
     rowFrames[#rowFrames + 1] = rowFrame
 
-    local nameText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local sharedEntry = combinedEntry.sharedEntry
+    rowFrame:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(rowFrame, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(combinedEntry.name)
+        if sharedEntry then
+            GameTooltip:AddLine(SharedReasonText(sharedEntry), 1.0, 0.6, 0.15, true)
+            GameTooltip:AddLine("added by " .. (sharedEntry.addedBy or "unknown") .. " on " .. (sharedEntry.addedAt or "unknown date"))
+        end
+        if combinedEntry.note then
+            GameTooltip:AddLine("ignore note: " .. combinedEntry.note, 0.6, 0.8, 1.0, true)
+        end
+        GameTooltip:Show()
+    end)
+    rowFrame:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
+    local nameText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     nameText:SetPoint("LEFT", rowFrame, "LEFT", 4, 0)
-    nameText:SetWidth(130)
+    nameText:SetWidth(140)
     nameText:SetJustifyH("LEFT")
     nameText:SetWordWrap(false)
     nameText:SetText(combinedEntry.name)
 
-    local tagText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    tagText:SetPoint("LEFT", rowFrame, "LEFT", 138, 0)
-    tagText:SetWidth(48)
+    local tagText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    tagText:SetPoint("LEFT", rowFrame, "LEFT", 148, 0)
+    tagText:SetWidth(56)
     tagText:SetJustifyH("LEFT")
     tagText:SetWordWrap(false)
     if combinedEntry.ignored and combinedEntry.shared then
@@ -194,12 +218,11 @@ local function BuildRow(combinedEntry, rowIndex)
         tagText:SetTextColor(1.0, 0.6, 0.15)
     end
 
-    local sharedEntry = combinedEntry.sharedEntry
     if sharedEntry then
         local reasonInput = CreateFrame("EditBox", nil, rowFrame, "InputBoxTemplate")
-        reasonInput:SetSize(150, 16)
-        reasonInput:SetPoint("LEFT", rowFrame, "LEFT", 190, 0)
-        reasonInput:SetFontObject("GameFontHighlightSmall")
+        reasonInput:SetSize(260, 18)
+        reasonInput:SetPoint("LEFT", rowFrame, "LEFT", 208, 0)
+        reasonInput:SetFontObject("GameFontHighlight")
         reasonInput:SetAutoFocus(false)
         reasonInput:SetText(sharedEntry.reason or "")
         reasonInput:SetScript("OnEnterPressed", function(self)
@@ -214,9 +237,9 @@ local function BuildRow(combinedEntry, rowIndex)
             sharedEntry.reason = self:GetText()
         end)
     else
-        local noteText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        noteText:SetPoint("LEFT", rowFrame, "LEFT", 190, 0)
-        noteText:SetWidth(150)
+        local noteText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        noteText:SetPoint("LEFT", rowFrame, "LEFT", 208, 0)
+        noteText:SetWidth(260)
         noteText:SetJustifyH("LEFT")
         noteText:SetWordWrap(false)
         if combinedEntry.note then
@@ -225,9 +248,9 @@ local function BuildRow(combinedEntry, rowIndex)
         end
     end
 
-    local addedText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    addedText:SetPoint("LEFT", rowFrame, "LEFT", 344, 0)
-    addedText:SetWidth(56)
+    local addedText = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    addedText:SetPoint("LEFT", rowFrame, "LEFT", 472, 0)
+    addedText:SetWidth(60)
     addedText:SetJustifyH("LEFT")
     addedText:SetWordWrap(false)
     if sharedEntry then
@@ -354,7 +377,7 @@ local function CreateWindow()
     end)
 
     local nameHeaderButton = CreateFrame("Button", nil, windowFrame)
-    nameHeaderButton:SetSize(130, 16)
+    nameHeaderButton:SetSize(140, 16)
     nameHeaderButton:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 12, -76)
     nameHeaderText = nameHeaderButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     nameHeaderText:SetPoint("LEFT", nameHeaderButton, "LEFT", 4, 0)
@@ -370,16 +393,16 @@ local function CreateWindow()
     end)
 
     local tagHeaderText = windowFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    tagHeaderText:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 150, -76)
+    tagHeaderText:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 160, -76)
     tagHeaderText:SetText("Source")
 
     local reasonHeaderText = windowFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    reasonHeaderText:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 202, -76)
+    reasonHeaderText:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 220, -76)
     reasonHeaderText:SetText("Reason")
 
     local addedHeaderButton = CreateFrame("Button", nil, windowFrame)
-    addedHeaderButton:SetSize(56, 16)
-    addedHeaderButton:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 356, -76)
+    addedHeaderButton:SetSize(60, 16)
+    addedHeaderButton:SetPoint("TOPLEFT", windowFrame, "TOPLEFT", 484, -76)
     addedHeaderText = addedHeaderButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     addedHeaderText:SetPoint("LEFT", addedHeaderButton, "LEFT", 0, 0)
     addedHeaderButton:SetFontString(addedHeaderText)
@@ -411,7 +434,7 @@ local function CreateWindow()
     addNameLabel:SetText("Name:")
 
     addReasonInput = CreateFrame("EditBox", nil, windowFrame, "InputBoxTemplate")
-    addReasonInput:SetSize(180, 18)
+    addReasonInput:SetSize(280, 18)
     addReasonInput:SetPoint("BOTTOMLEFT", windowFrame, "BOTTOMLEFT", 258, 34)
     addReasonInput:SetFontObject("GameFontHighlightSmall")
     addReasonInput:SetAutoFocus(false)
@@ -456,16 +479,6 @@ local function CreateWindow()
     autoDeclineCheck:SetScript("OnClick", function(self)
         Settings.autoDecline = self:GetChecked() and true or false
     end)
-
-    whisperCheck = CreateFrame("CheckButton", nil, windowFrame, "UICheckButtonTemplate")
-    whisperCheck:SetPoint("BOTTOMLEFT", windowFrame, "BOTTOMLEFT", 280, 6)
-    whisperCheck:SetHitRectInsets(0, -95, 0, 0)
-    local whisperLabel = windowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    whisperLabel:SetPoint("LEFT", whisperCheck, "RIGHT", 2, 0)
-    whisperLabel:SetText("Whisper reason")
-    whisperCheck:SetScript("OnClick", function(self)
-        Settings.declineWhisper = self:GetChecked() and true or false
-    end)
 end
 
 RefreshWindow = function()
@@ -506,7 +519,6 @@ RefreshWindow = function()
     scrollChild:SetHeight(math.max(#displayEntries * ROW_HEIGHT, 1))
     listScrollFrame:UpdateScrollChildRect()
     autoDeclineCheck:SetChecked(Settings.autoDecline)
-    whisperCheck:SetChecked(Settings.declineWhisper)
 end
 
 local function ToggleWindow()
@@ -542,9 +554,6 @@ local function HandleGroupInvite(...)
     if StaticPopup_Hide then
         StaticPopup_Hide("PARTY_INVITE")
     end
-    if Settings.declineWhisper and sharedEntry and sharedEntry.reason and sharedEntry.reason ~= "" then
-        SendChatMessage("DoNotGroup: " .. sharedEntry.reason, "WHISPER", nil, inviterName)
-    end
     local declineSource = "character ignore list"
     if sharedEntry then
         declineSource = "shared do-not-group list"
@@ -572,7 +581,7 @@ eventFrame:SetScript("OnEvent", function(self, eventName, ...)
             DoNotGroupShared.entries = DoNotGroupShared.entries or {}
             DoNotGroupShared.settings = DoNotGroupShared.settings or {}
             DoNotGroupShared.settings.autoDecline = DoNotGroupShared.settings.autoDecline == true
-            DoNotGroupShared.settings.declineWhisper = DoNotGroupShared.settings.declineWhisper == true
+            DoNotGroupShared.settings.declineWhisper = nil
             SharedList = DoNotGroupShared
             Settings = DoNotGroupShared.settings
         end
