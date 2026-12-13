@@ -787,7 +787,7 @@ table.insert(CATEGORIES, {
                 end
             end
         end
-        if #pieces > 0 then return "unused " .. table.concat(pieces, " + ") .. " in bags" end
+        if #pieces > 0 then return table.concat(pieces, " + ") .. " available" end
         return nil
     end,
 })
@@ -815,7 +815,7 @@ table.insert(CATEGORIES, {
                 end
             end
         end
-        if #names > 0 then return "unused " .. table.concat(names, "/") .. " in bags" end
+        if #names > 0 then return table.concat(names, "/") .. " available" end
         return nil
     end,
 })
@@ -862,7 +862,7 @@ table.insert(CATEGORIES, {
                 end
             end
         end
-        if #names > 0 then return "unused " .. table.concat(names, "/") .. " in bags" end
+        if #names > 0 then return table.concat(names, "/") .. " available" end
         return nil
     end,
 })
@@ -900,7 +900,7 @@ table.insert(CATEGORIES, {
                 if #names >= MAX_BAGGED_ITEM_LABELS then break end
             end
         end
-        if #names > 0 then return "unused " .. table.concat(names, "/") .. " in bags" end
+        if #names > 0 then return table.concat(names, "/") .. " available" end
         return nil
     end,
 })
