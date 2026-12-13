@@ -76,28 +76,92 @@ local TRACKING_FAMILY = {
               "Track Undead", "Track Hidden", "Find Herbs", "Find Minerals" },
 }
 
-local WEAPON_CONSUMABLE_ITEM_NAMES = {
-    ["Rough Sharpening Stone"] = true,
-    ["Rough Weightstone"] = true,
-    ["Coarse Sharpening Stone"] = true,
-    ["Coarse Weightstone"] = true,
-    ["Heavy Sharpening Stone"] = true,
-    ["Heavy Weightstone"] = true,
-    ["Solid Sharpening Stone"] = true,
-    ["Solid Weightstone"] = true,
-    ["Dense Sharpening Stone"] = true,
-    ["Dense Weightstone"] = true,
-    ["Elemental Sharpening Stone"] = true,
-    ["Elemental Weightstone"] = true,
-    ["Minor Wizard Oil"] = true,
-    ["Lesser Wizard Oil"] = true,
-    ["Wizard Oil"] = true,
-    ["Brilliant Wizard Oil"] = true,
-    ["Minor Mana Oil"] = true,
-    ["Lesser Mana Oil"] = true,
-    ["Brilliant Mana Oil"] = true,
-    ["Frost Oil"] = true,
+local MELEE_WEAPON_CLASS_ID = 2
+local INVENTORY_SLOT_MAIN_HAND = 16
+local INVENTORY_SLOT_OFF_HAND = 17
+
+local SHARP_WEAPON_SUBCLASS_IDS = { [0] = true, [1] = true, [6] = true,
+                                    [7] = true, [8] = true, [13] = true, [15] = true }
+local BLUNT_WEAPON_SUBCLASS_IDS = { [4] = true, [5] = true, [10] = true }
+
+local WEAPON_CONSUMABLE_KINDS = {
+    sharp = { "Rough Sharpening Stone", "Coarse Sharpening Stone", "Heavy Sharpening Stone",
+              "Solid Sharpening Stone", "Dense Sharpening Stone", "Elemental Sharpening Stone" },
+    blunt = { "Rough Weightstone", "Coarse Weightstone", "Heavy Weightstone",
+              "Solid Weightstone", "Dense Weightstone", "Elemental Weightstone" },
+    oil = { "Minor Wizard Oil", "Lesser Wizard Oil", "Wizard Oil", "Brilliant Wizard Oil",
+            "Minor Mana Oil", "Lesser Mana Oil", "Brilliant Mana Oil", "Frost Oil", "Shadow Oil" },
 }
+
+local SCROLL_RANK_SUFFIXES = { "", " II", " III", " IV", " V", " VI", " VII", " VIII" }
+local SCROLL_FAMILIES = {
+    { buffName = "Scroll of Protection", rankCount = 7, overrideNames = {} },
+    { buffName = "Scroll of Spirit", rankCount = 8,
+      overrideNames = { "Divine Spirit", "Prayer of Spirit" } },
+}
+
+local ELIXIR_KIND_BATTLE = "battle"
+local ELIXIR_KIND_GUARDIAN = "guardian"
+local ELIXIR_KIND_FLASK = "flask"
+local ELIXIR_RECIPES = {
+    { name = "Elixir of Minor Agility", kind = ELIXIR_KIND_BATTLE, strength = 2 },
+    { name = "Elixir of Lesser Agility", kind = ELIXIR_KIND_BATTLE, strength = 18 },
+    { name = "Elixir of Agility", kind = ELIXIR_KIND_BATTLE, strength = 27 },
+    { name = "Elixir of Greater Agility", kind = ELIXIR_KIND_BATTLE, strength = 38 },
+    { name = "Elixir of the Mongoose", kind = ELIXIR_KIND_BATTLE, strength = 46 },
+    { name = "Elixir of Lion's Strength", kind = ELIXIR_KIND_BATTLE, strength = 1 },
+    { name = "Elixir of Ogre's Strength", kind = ELIXIR_KIND_BATTLE, strength = 20 },
+    { name = "Elixir of Giants", kind = ELIXIR_KIND_BATTLE, strength = 38 },
+    { name = "Elixir of Brute Force", kind = ELIXIR_KIND_BATTLE, strength = 45 },
+    { name = "Elixir of Demonslaying", kind = ELIXIR_KIND_BATTLE, strength = 40 },
+    { name = "Winterfall Firewater", kind = ELIXIR_KIND_BATTLE, strength = 45 },
+    { name = "Juju Might", kind = ELIXIR_KIND_BATTLE, strength = 55 },
+    { name = "Juju Power", kind = ELIXIR_KIND_BATTLE, strength = 55 },
+    { name = "Elixir of Firepower", kind = ELIXIR_KIND_BATTLE, strength = 18 },
+    { name = "Elixir of Greater Firepower", kind = ELIXIR_KIND_BATTLE, strength = 40 },
+    { name = "Elixir of Frost Power", kind = ELIXIR_KIND_BATTLE, strength = 28 },
+    { name = "Elixir of Shadow Power", kind = ELIXIR_KIND_BATTLE, strength = 40 },
+    { name = "Elixir of Wisdom", kind = ELIXIR_KIND_GUARDIAN, strength = 10 },
+    { name = "Elixir of Greater Intellect", kind = ELIXIR_KIND_GUARDIAN, strength = 37 },
+    { name = "Elixir of the Sages", kind = ELIXIR_KIND_GUARDIAN, strength = 44 },
+    { name = "Elixir of Fortitude", kind = ELIXIR_KIND_GUARDIAN, strength = 25 },
+    { name = "Elixir of Minor Defense", kind = ELIXIR_KIND_GUARDIAN, strength = 5 },
+    { name = "Elixir of Defense", kind = ELIXIR_KIND_GUARDIAN, strength = 20 },
+    { name = "Elixir of Greater Defense", kind = ELIXIR_KIND_GUARDIAN, strength = 35 },
+    { name = "Elixir of Superior Defense", kind = ELIXIR_KIND_GUARDIAN, strength = 43 },
+    { name = "Mageblood Potion", kind = ELIXIR_KIND_GUARDIAN, strength = 50 },
+    { name = "Flask of the Titans", kind = ELIXIR_KIND_FLASK, strength = 60 },
+    { name = "Flask of Distilled Wisdom", kind = ELIXIR_KIND_FLASK, strength = 60 },
+    { name = "Flask of Supreme Power", kind = ELIXIR_KIND_FLASK, strength = 60 },
+    { name = "Flask of Chromatic Resistance", kind = ELIXIR_KIND_FLASK, strength = 60 },
+}
+
+local CAMPFIRE_AURA_IDS = { 7353, 7358, 1232234, 1229736, 1283391, 1229739, 1289723, 1229741 }
+local CAMPFIRE_AURA_NAMES = { "Campfire Nearby", "Welcoming Campfire", "Camp Benefits",
+                              "Cozy Fire", "Campfire" }
+local CAMPFIRE_AURA_FAMILY = { ids = CAMPFIRE_AURA_IDS, names = CAMPFIRE_AURA_NAMES }
+
+local weaponConsumableKinds = {}
+for kindName, kindNames in pairs(WEAPON_CONSUMABLE_KINDS) do
+    for _, itemName in ipairs(kindNames) do weaponConsumableKinds[itemName] = kindName end
+end
+
+local scrollItemNames = {}
+local scrollFamilyByItemName = {}
+for _, scrollFamily in ipairs(SCROLL_FAMILIES) do
+    scrollFamily.auraNames = {}
+    for rankIndex = 1, scrollFamily.rankCount do
+        local rankName = scrollFamily.buffName .. SCROLL_RANK_SUFFIXES[rankIndex]
+        scrollItemNames[rankName] = true
+        scrollFamilyByItemName[rankName] = scrollFamily
+        table.insert(scrollFamily.auraNames, rankName)
+    end
+end
+
+local elixirRecipesByName = {}
+for _, recipe in ipairs(ELIXIR_RECIPES) do
+    elixirRecipesByName[recipe.name] = recipe
+end
 
 local CATEGORIES = {}
 
@@ -251,6 +315,69 @@ local function HasSlotItem(slotId)
     return readable and itemLink ~= nil
 end
 
+local function IsAtLeast(value, minimum)
+    if type(value) ~= "number" or type(minimum) ~= "number" then return false end
+    local comparable, isAtLeast = pcall(function() return value >= minimum end)
+    return comparable and isAtLeast and true or false
+end
+
+local function ClassifyWeaponSubclass(classId, subclassId)
+    local classified, isWeapon, isSharp, isBlunt = pcall(function()
+        return classId == MELEE_WEAPON_CLASS_ID,
+            SHARP_WEAPON_SUBCLASS_IDS[subclassId] == true,
+            BLUNT_WEAPON_SUBCLASS_IDS[subclassId] == true
+    end)
+    if classified then
+        return { isWeapon = isWeapon, sharp = isSharp, blunt = isBlunt }
+    end
+    return nil
+end
+
+local function ReadWeaponClassification(itemId)
+    if C_Item and C_Item.GetItemInfoInstant then
+        local readable, classId, subclassId = pcall(C_Item.GetItemInfoInstant, itemId)
+        if readable and type(classId) == "number" then
+            return ClassifyWeaponSubclass(classId, subclassId)
+        end
+    end
+    if C_Item and C_Item.GetItemInfo then
+        local readable, _, _, _, _, _, classId, subclassId = pcall(C_Item.GetItemInfo, itemId)
+        if readable and type(classId) == "number" then
+            return ClassifyWeaponSubclass(classId, subclassId)
+        end
+    end
+    return nil
+end
+
+local function ReadItemLevel(itemId)
+    if C_Item and C_Item.GetItemInfo then
+        local readable, _, _, _, itemLevel = pcall(C_Item.GetItemInfo, itemId)
+        if readable and type(itemLevel) == "number" then return itemLevel end
+    end
+    return nil
+end
+
+local function ReadBaggedItemLevel(itemInfo, itemId)
+    if type(itemInfo) == "table" then
+        local levelReadable, itemLevel = pcall(function() return itemInfo.itemLevel end)
+        if levelReadable and type(itemLevel) == "number" then return itemLevel end
+    end
+    return ReadItemLevel(itemId)
+end
+
+local function GetEquippedWeaponDetails(slotId)
+    if not GetInventoryItemLink then return nil end
+    local linkReadable, itemLink = pcall(GetInventoryItemLink, "player", slotId)
+    if not linkReadable or type(itemLink) ~= "string" then return nil end
+    local matchReadable, itemIdText = pcall(string.match, itemLink, "item:(%d+)")
+    if not matchReadable or not itemIdText then return nil end
+    local itemId = tonumber(itemIdText)
+    local classification = ReadWeaponClassification(itemId)
+    if not classification then return nil end
+    classification.itemLevel = ReadItemLevel(itemId)
+    return classification
+end
+
 local function GetProfessionNames()
     if not GetProfessions then return {} end
     local readable, primary1, primary2 = pcall(GetProfessions)
@@ -285,7 +412,7 @@ local function GetItemName(itemId)
     return resolved
 end
 
-local function FindBaggedWeaponConsumables()
+local function FindBaggedConsumables()
     if not (C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerNumSlots) then
         return {}
     end
@@ -297,8 +424,12 @@ local function FindBaggedWeaponConsumables()
                 local itemReadable, itemInfo = pcall(C_Container.GetContainerItemInfo, bagIndex, slotIndex)
                 if itemReadable and type(itemInfo) == "table" and itemInfo.itemID then
                     local itemName = GetItemName(itemInfo.itemID)
-                    if itemName and WEAPON_CONSUMABLE_ITEM_NAMES[itemName] then
-                        table.insert(found, itemName)
+                    if itemName and (weaponConsumableKinds[itemName] or scrollItemNames[itemName]
+                            or elixirRecipesByName[itemName]) then
+                        table.insert(found, {
+                            name = itemName,
+                            itemLevel = ReadBaggedItemLevel(itemInfo, itemInfo.itemID),
+                        })
                     end
                 end
             end
@@ -312,10 +443,11 @@ local function CollectState()
     if not AurasReadable() then return false, false, nil end
     local aurasReadable, activeAuraIds, activeAuraNames = pcall(ReadPlayerAuras)
     if not aurasReadable or not activeAuraIds then return false, false, nil end
-    local weaponRequested, bagsRequested = false, false
+    local weaponRequested, weaponDetailsRequested, bagsRequested = false, false, false
     for _, category in ipairs(CATEGORIES) do
         if GetCategoryEnabled(category) then
             if category.needsWeaponEnchant then weaponRequested = true end
+            if category.needsWeaponDetails then weaponDetailsRequested = true end
             if category.needsBagScan then bagsRequested = true end
         end
     end
@@ -323,7 +455,11 @@ local function CollectState()
         auraIds = activeAuraIds,
         auraNames = activeAuraNames,
         weaponState = weaponRequested and { GetWeaponEnchantState() } or nil,
-        baggedConsumables = bagsRequested and FindBaggedWeaponConsumables() or nil,
+        equippedWeapons = weaponDetailsRequested and {
+            [INVENTORY_SLOT_MAIN_HAND] = GetEquippedWeaponDetails(INVENTORY_SLOT_MAIN_HAND),
+            [INVENTORY_SLOT_OFF_HAND] = GetEquippedWeaponDetails(INVENTORY_SLOT_OFF_HAND),
+        } or nil,
+        baggedConsumables = bagsRequested and FindBaggedConsumables() or nil,
     }
 end
 
@@ -547,26 +683,136 @@ table.insert(CATEGORIES, {
         return nil
     end,
 })
+local function BaggedWeaponConsumablesFor(state, weapon)
+    local names, seenNames = {}, {}
+    for _, baggedItem in ipairs(state.baggedConsumables or {}) do
+        local kind = weaponConsumableKinds[baggedItem.name]
+        local appliesToWeapon = kind == "oil" and (weapon.sharp or weapon.blunt)
+            or (kind == "sharp" and weapon.sharp)
+            or (kind == "blunt" and weapon.blunt)
+        if appliesToWeapon and IsAtLeast(weapon.itemLevel, baggedItem.itemLevel)
+                and not seenNames[baggedItem.name] then
+            seenNames[baggedItem.name] = true
+            table.insert(names, baggedItem.name)
+            if #names >= MAX_BAGGED_ITEM_LABELS then break end
+        end
+    end
+    return names
+end
+
 table.insert(CATEGORIES, {
     id = "weaponconsumables",
     label = "Weapon stones/oils in bags",
     needsWeaponEnchant = true,
+    needsWeaponDetails = true,
     needsBagScan = true,
     check = function(_, state)
-        if not HasSlotItem(16) then return nil end
-        if not state.baggedConsumables or #state.baggedConsumables == 0 then return nil end
-        if not state.weaponState then return nil end
-        if state.weaponState[1] == false or (HasSlotItem(17) and state.weaponState[2] == false) then
-            local unique = {}
-            local labels = {}
-            for _, itemName in ipairs(state.baggedConsumables) do
-                if not unique[itemName] then
-                    unique[itemName] = true
-                    table.insert(labels, itemName)
-                    if #labels >= MAX_BAGGED_ITEM_LABELS then break end
+        local pieces = {}
+        for _, slotId in ipairs({ INVENTORY_SLOT_MAIN_HAND, INVENTORY_SLOT_OFF_HAND }) do
+            local weapon = state.equippedWeapons and state.equippedWeapons[slotId] or nil
+            if weapon and weapon.isWeapon and (weapon.sharp or weapon.blunt) then
+                local slotEnchanted = nil
+                if state.weaponState then
+                    if slotId == INVENTORY_SLOT_MAIN_HAND then
+                        slotEnchanted = state.weaponState[1]
+                    else
+                        slotEnchanted = state.weaponState[2]
+                    end
+                end
+                if slotEnchanted == false then
+                    local names = BaggedWeaponConsumablesFor(state, weapon)
+                    if #names > 0 then
+                        local slotLabel = slotId == INVENTORY_SLOT_MAIN_HAND and "main hand" or "off hand"
+                        table.insert(pieces, table.concat(names, "/") .. " (" .. slotLabel .. ")")
+                    end
                 end
             end
-            return "unused " .. table.concat(labels, "/") .. " in bags"
+        end
+        if #pieces > 0 then return "unused " .. table.concat(pieces, " + ") .. " in bags" end
+        return nil
+    end,
+})
+table.insert(CATEGORIES, {
+    id = "scrolls",
+    label = "Scrolls in bags",
+    needsBagScan = true,
+    check = function(_, state)
+        if not state.auraNames then return nil end
+        local names, seenFamilies = {}, {}
+        for _, baggedItem in ipairs(state.baggedConsumables or {}) do
+            local scrollFamily = scrollFamilyByItemName[baggedItem.name]
+            if scrollFamily and not seenFamilies[scrollFamily] then
+                local overridden = false
+                for _, auraName in ipairs(scrollFamily.auraNames) do
+                    if state.auraNames[auraName] then overridden = true end
+                end
+                for _, overrideName in ipairs(scrollFamily.overrideNames) do
+                    if state.auraNames[overrideName] then overridden = true end
+                end
+                if not overridden then
+                    seenFamilies[scrollFamily] = true
+                    table.insert(names, baggedItem.name)
+                    if #names >= MAX_BAGGED_ITEM_LABELS then break end
+                end
+            end
+        end
+        if #names > 0 then return "unused " .. table.concat(names, "/") .. " in bags" end
+        return nil
+    end,
+})
+table.insert(CATEGORIES, {
+    id = "elixirsflasks",
+    label = "Elixirs and flasks in bags",
+    needsBagScan = true,
+    check = function(_, state)
+        if not state.auraNames then return nil end
+        local activeFlask = false
+        local activeBattleStrength, activeGuardianStrength = nil, nil
+        for auraName in pairs(state.auraNames) do
+            local activeRecipe = elixirRecipesByName[auraName]
+            if activeRecipe then
+                if activeRecipe.kind == ELIXIR_KIND_FLASK then
+                    activeFlask = true
+                elseif activeRecipe.kind == ELIXIR_KIND_BATTLE then
+                    if not activeBattleStrength or activeRecipe.strength > activeBattleStrength then
+                        activeBattleStrength = activeRecipe.strength
+                    end
+                elseif not activeGuardianStrength or activeRecipe.strength > activeGuardianStrength then
+                    activeGuardianStrength = activeRecipe.strength
+                end
+            end
+        end
+        local names, seenNames = {}, {}
+        for _, baggedItem in ipairs(state.baggedConsumables or {}) do
+            local baggedRecipe = elixirRecipesByName[baggedItem.name]
+            if baggedRecipe and not seenNames[baggedRecipe.name] then
+                local overridden = activeFlask
+                if not overridden then
+                    if baggedRecipe.kind == ELIXIR_KIND_BATTLE then
+                        overridden = activeBattleStrength ~= nil
+                            and activeBattleStrength >= baggedRecipe.strength
+                    elseif baggedRecipe.kind == ELIXIR_KIND_GUARDIAN then
+                        overridden = activeGuardianStrength ~= nil
+                            and activeGuardianStrength >= baggedRecipe.strength
+                    end
+                end
+                if not overridden then
+                    seenNames[baggedRecipe.name] = true
+                    table.insert(names, baggedRecipe.name)
+                    if #names >= MAX_BAGGED_ITEM_LABELS then break end
+                end
+            end
+        end
+        if #names > 0 then return "unused " .. table.concat(names, "/") .. " in bags" end
+        return nil
+    end,
+})
+table.insert(CATEGORIES, {
+    id = "campfire",
+    label = "Campfire buffs",
+    check = function(_, state)
+        if FamilyMatch(CAMPFIRE_AURA_FAMILY, state.auraIds, state.auraNames) == nil then
+            return "campfire buff"
         end
         return nil
     end,
@@ -645,7 +891,11 @@ SlashCmdList.BUFFREMINDER = function(msg)
                 auraIds = activeAuraIds,
                 auraNames = activeAuraNames,
                 weaponState = category.needsWeaponEnchant and { GetWeaponEnchantState() } or nil,
-                baggedConsumables = category.needsBagScan and FindBaggedWeaponConsumables() or nil,
+                equippedWeapons = category.needsWeaponDetails and {
+                    [INVENTORY_SLOT_MAIN_HAND] = GetEquippedWeaponDetails(INVENTORY_SLOT_MAIN_HAND),
+                    [INVENTORY_SLOT_OFF_HAND] = GetEquippedWeaponDetails(INVENTORY_SLOT_OFF_HAND),
+                } or nil,
+                baggedConsumables = category.needsBagScan and FindBaggedConsumables() or nil,
             }
             local ok, piece = pcall(category.check, category, state)
             if ok and piece then
