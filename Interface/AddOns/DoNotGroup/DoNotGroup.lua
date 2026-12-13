@@ -70,66 +70,140 @@ local function CurrentDate()
     return date("%Y-%m-%d")
 end
 
-local function RecordIgnoreEntry(ignoreEntries, ignoreName, ignoreNote)
-    if type(ignoreName) ~= "string" or ignoreName == "" then
-        return
+local IGNORE_PROBE_LIMIT = 100
+
+local function UsableIgnoreName(value)
+    if value == nil then
+        return nil, "nil"
     end
-    if issecretvalue and issecretvalue(ignoreName) then
-        return
+    if issecretvalue and issecretvalue(value) then
+        return nil, "secret"
     end
-    if ignoreNote == "" then
-        ignoreNote = nil
+    if type(value) ~= "string" then
+        return nil, "wrongtype"
     end
-    local lowerName = LowerCaseName(ignoreName)
-    if not ignoreEntries[lowerName] then
-        ignoreEntries[lowerName] = { name = ignoreName, note = ignoreNote }
+    local trimmedName = value:match("^%s*(%S+%s+%S+)%s*$")
+    if not trimmedName then
+        return nil, "badname"
     end
+    return trimmedName, "name"
 end
 
 local function UsableIgnoreCount(getCountFunction)
-    local ok, count = pcall(getCountFunction)
-    if ok and type(count) == "number" and not (issecretvalue and issecretvalue(count)) then
-        return count
+    if type(getCountFunction) ~= "function" then
+        return nil, "missing"
     end
-    return 0
+    local ok, ignoreCount = pcall(getCountFunction)
+    if not ok then
+        return nil, "error"
+    end
+    if ignoreCount == nil then
+        return nil, "nil"
+    end
+    if issecretvalue and issecretvalue(ignoreCount) then
+        return nil, "secret"
+    end
+    if type(ignoreCount) ~= "number" then
+        return nil, "wrongtype"
+    end
+    return ignoreCount, "number"
+end
+
+local function RecordIgnoreEntry(ignoreEntries, ignoreName)
+    local lowerName = LowerCaseName(ignoreName)
+    if not ignoreEntries[lowerName] then
+        ignoreEntries[lowerName] = { name = ignoreName }
+    end
+end
+
+local function CollectIgnoreSource(ignoreEntries, label, getCountFunction, getNameFunction)
+    local ignoreCount, countStatus = UsableIgnoreCount(getCountFunction)
+    local firstStatus = "missing"
+    local collectedCount = 0
+    if type(getNameFunction) == "function" then
+        local probeLimit = ignoreCount or IGNORE_PROBE_LIMIT
+        for ignoreIndex = 1, probeLimit do
+            local ok, ignoreNameValue = pcall(getNameFunction, ignoreIndex)
+            local ignoreName, nameStatus
+            if ok then
+                ignoreName, nameStatus = UsableIgnoreName(ignoreNameValue)
+            else
+                nameStatus = "error"
+            end
+            if ignoreIndex == 1 then
+                firstStatus = nameStatus
+            end
+            if ignoreName then
+                RecordIgnoreEntry(ignoreEntries, ignoreName)
+                collectedCount = collectedCount + 1
+            elseif ignoreCount == nil then
+                break
+            end
+        end
+    end
+    local countText = ignoreCount
+    if type(countText) ~= "number" then
+        countText = countStatus
+    end
+    return label .. "(count=" .. countText .. ",name1=" .. firstStatus .. ",got=" .. collectedCount .. ")"
+end
+
+local function HarvestIgnoreEntryNames(ignoreEntries)
+    if not SocialUIFrame then
+        return "ui(missing)"
+    end
+    local harvestedCount = 0
+    local function VisitFrame(frame, depth)
+        if not frame or depth > 10 then
+            return
+        end
+        local ok, nameText = pcall(function()
+            if not frame.GetBlockType or not frame.Name then
+                return nil
+            end
+            return frame.Name:GetText()
+        end)
+        if ok then
+            local ignoreName = UsableIgnoreName(nameText)
+            if ignoreName then
+                local lowerName = LowerCaseName(ignoreName)
+                if not ignoreEntries[lowerName] then
+                    ignoreEntries[lowerName] = { name = ignoreName }
+                    harvestedCount = harvestedCount + 1
+                end
+            end
+        end
+        local ok, childFrames = pcall(frame.GetChildren, frame)
+        if ok and type(childFrames) == "table" then
+            for _, childFrame in pairs(childFrames) do
+                local childType = type(childFrame)
+                if childType == "table" or childType == "userdata" then
+                    VisitFrame(childFrame, depth + 1)
+                end
+            end
+        end
+    end
+    VisitFrame(SocialUIFrame, 0)
+    return "ui(" .. harvestedCount .. ")"
 end
 
 local function GetIgnoreEntries()
     local ignoreEntries = {}
-    if C_FriendList then
-        if C_FriendList.GetNumIgnores and C_FriendList.GetIgnoreInfo then
-            for ignoreIndex = 1, UsableIgnoreCount(C_FriendList.GetNumIgnores) do
-                local okInfo, ignoreInfo = pcall(C_FriendList.GetIgnoreInfo, ignoreIndex)
-                if okInfo then
-                    local ignoreName, ignoreNote
-                    if type(ignoreInfo) == "table" then
-                        ignoreName = ignoreInfo.name
-                        ignoreNote = ignoreInfo.note
-                    elseif type(ignoreInfo) == "string" then
-                        ignoreName = ignoreInfo
-                    end
-                    RecordIgnoreEntry(ignoreEntries, ignoreName, ignoreNote)
-                end
-            end
-        end
-        if C_FriendList.GetIgnoreName and C_FriendList.GetNumIgnores then
-            for ignoreIndex = 1, UsableIgnoreCount(C_FriendList.GetNumIgnores) do
-                local okName, ignoreName = pcall(C_FriendList.GetIgnoreName, ignoreIndex)
-                if okName then
-                    RecordIgnoreEntry(ignoreEntries, ignoreName, nil)
-                end
-            end
-        end
+    local diagnostics = {}
+    if type(C_FriendList) == "table" and type(C_FriendList.GetIgnoreName) == "function" then
+        diagnostics[#diagnostics + 1] = CollectIgnoreSource(ignoreEntries, "friendlist", C_FriendList.GetNumIgnores, C_FriendList.GetIgnoreName)
+    else
+        diagnostics[#diagnostics + 1] = "friendlist(missing)"
     end
-    if GetNumIgnores and GetIgnoreName then
-        for ignoreIndex = 1, UsableIgnoreCount(GetNumIgnores) do
-            local okName, ignoreName = pcall(GetIgnoreName, ignoreIndex)
-            if okName then
-                RecordIgnoreEntry(ignoreEntries, ignoreName, nil)
-            end
-        end
+    if type(GetIgnoreName) == "function" then
+        diagnostics[#diagnostics + 1] = CollectIgnoreSource(ignoreEntries, "global", GetNumIgnores, GetIgnoreName)
+    else
+        diagnostics[#diagnostics + 1] = "global(missing)"
     end
-    return ignoreEntries
+    if next(ignoreEntries) == nil then
+        diagnostics[#diagnostics + 1] = HarvestIgnoreEntryNames(ignoreEntries)
+    end
+    return ignoreEntries, table.concat(diagnostics, " ")
 end
 
 local function SharedReasonText(sharedEntry)
@@ -341,8 +415,9 @@ end
 
 local function AdoptIgnores()
     local playerName = PlayerName()
+    local ignoreEntries, ignoreDiagnostics = GetIgnoreEntries()
     local importedCount = 0
-    for lowerName, ignoreEntry in pairs(GetIgnoreEntries()) do
+    for lowerName, ignoreEntry in pairs(ignoreEntries) do
         if not SharedList.entries[lowerName] then
             SharedList.entries[lowerName] = {
                 name = ignoreEntry.name,
@@ -353,7 +428,11 @@ local function AdoptIgnores()
             importedCount = importedCount + 1
         end
     end
-    ChatMessage("DoNotGroup: imported " .. importedCount .. " ignore list entries into the shared do-not-group list")
+    if importedCount > 0 then
+        ChatMessage("DoNotGroup: imported " .. importedCount .. " ignore list entries; " .. ignoreDiagnostics, 1.0, 0.6, 0.15)
+    else
+        ChatMessage("DoNotGroup: imported 0 ignore list entries; " .. ignoreDiagnostics, 1.0, 0.3, 0.3)
+    end
 end
 
 local function CreateWindow()
