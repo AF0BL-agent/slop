@@ -669,7 +669,7 @@ table.insert(CATEGORIES, {
     label = "Food (Well Fed)",
     check = function(_, state)
         if FindActiveName(FOOD_BUFF_NAMES, state.auraNames) == nil then
-            return "food buff"
+            return "food"
         end
         return nil
     end,
@@ -720,12 +720,9 @@ table.insert(CATEGORIES, {
         local levelReadable, level = pcall(UnitLevel, "player")
         if not levelReadable or (type(level) == "number" and level < POISON_MIN_LEVEL) then return nil end
         if not state.weaponState then return nil end
-        local pieces = {}
-        if state.weaponState[1] == false then table.insert(pieces, "poison (main hand)") end
-        if state.weaponState[2] == false and HasSlotItem(17) then
-            table.insert(pieces, "poison (off hand)")
+        if state.weaponState[1] == false or (HasSlotItem(17) and state.weaponState[2] == false) then
+            return "poison"
         end
-        if #pieces > 0 then return table.concat(pieces, " + ") end
         return nil
     end,
 })
@@ -766,7 +763,7 @@ table.insert(CATEGORIES, {
     needsWeaponDetails = true,
     needsBagScan = true,
     check = function(_, state)
-        local pieces = {}
+        local names, seenNames = {}, {}
         for _, slotId in ipairs({ INVENTORY_SLOT_MAIN_HAND, INVENTORY_SLOT_OFF_HAND }) do
             local weapon = state.equippedWeapons and state.equippedWeapons[slotId] or nil
             if weapon and weapon.isWeapon and (weapon.sharp or weapon.blunt) then
@@ -779,15 +776,17 @@ table.insert(CATEGORIES, {
                     end
                 end
                 if slotEnchanted == false then
-                    local names = BaggedWeaponConsumablesFor(state, weapon)
-                    if #names > 0 then
-                        local slotLabel = slotId == INVENTORY_SLOT_MAIN_HAND and "main hand" or "off hand"
-                        table.insert(pieces, table.concat(names, "/") .. " (" .. slotLabel .. ")")
+                    for _, itemName in ipairs(BaggedWeaponConsumablesFor(state, weapon)) do
+                        if #names >= MAX_BAGGED_ITEM_LABELS then break end
+                        if not seenNames[itemName] then
+                            seenNames[itemName] = true
+                            table.insert(names, itemName)
+                        end
                     end
                 end
             end
         end
-        if #pieces > 0 then return table.concat(pieces, " + ") .. " available" end
+        if #names > 0 then return table.concat(names, "/") end
         return nil
     end,
 })
@@ -815,7 +814,7 @@ table.insert(CATEGORIES, {
                 end
             end
         end
-        if #names > 0 then return table.concat(names, "/") .. " available" end
+        if #names > 0 then return table.concat(names, "/") end
         return nil
     end,
 })
@@ -862,7 +861,7 @@ table.insert(CATEGORIES, {
                 end
             end
         end
-        if #names > 0 then return table.concat(names, "/") .. " available" end
+        if #names > 0 then return table.concat(names, "/") end
         return nil
     end,
 })
@@ -871,7 +870,7 @@ table.insert(CATEGORIES, {
     label = "Campfire buffs",
     check = function(_, state)
         if FamilyMatch(CAMPFIRE_AURA_FAMILY, state.auraIds, state.auraNames) == nil then
-            return "campfire buff"
+            return "campfire"
         end
         return nil
     end,
@@ -900,7 +899,7 @@ table.insert(CATEGORIES, {
                 if #names >= MAX_BAGGED_ITEM_LABELS then break end
             end
         end
-        if #names > 0 then return table.concat(names, "/") .. " available" end
+        if #names > 0 then return table.concat(names, "/") end
         return nil
     end,
 })
