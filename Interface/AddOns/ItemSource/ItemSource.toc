@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: ItemSource
+## Notes: Open a quest item's quest in the quest journal
+## Author: AF0BL-agent
+## Version: 1.0
+## SavedVariables: ItemSourceDB
+ItemSource.lua
