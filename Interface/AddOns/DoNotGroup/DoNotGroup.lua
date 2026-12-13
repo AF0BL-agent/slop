@@ -70,30 +70,62 @@ local function CurrentDate()
     return date("%Y-%m-%d")
 end
 
+local function RecordIgnoreEntry(ignoreEntries, ignoreName, ignoreNote)
+    if type(ignoreName) ~= "string" or ignoreName == "" then
+        return
+    end
+    if issecretvalue and issecretvalue(ignoreName) then
+        return
+    end
+    if ignoreNote == "" then
+        ignoreNote = nil
+    end
+    local lowerName = LowerCaseName(ignoreName)
+    if not ignoreEntries[lowerName] then
+        ignoreEntries[lowerName] = { name = ignoreName, note = ignoreNote }
+    end
+end
+
+local function UsableIgnoreCount(getCountFunction)
+    local ok, count = pcall(getCountFunction)
+    if ok and type(count) == "number" and not (issecretvalue and issecretvalue(count)) then
+        return count
+    end
+    return 0
+end
+
 local function GetIgnoreEntries()
     local ignoreEntries = {}
-    if C_FriendList and C_FriendList.GetNumIgnores and C_FriendList.GetIgnoreInfo then
-        for ignoreIndex = 1, C_FriendList.GetNumIgnores() do
-            local ignoreInfo = C_FriendList.GetIgnoreInfo(ignoreIndex)
-            local ignoreName, ignoreNote
-            if type(ignoreInfo) == "table" then
-                ignoreName = ignoreInfo.name
-                ignoreNote = ignoreInfo.note
-            elseif type(ignoreInfo) == "string" then
-                ignoreName = ignoreInfo
-            end
-            if type(ignoreName) == "string" and ignoreName ~= "" then
-                if ignoreNote == "" then
-                    ignoreNote = nil
+    if C_FriendList then
+        if C_FriendList.GetNumIgnores and C_FriendList.GetIgnoreInfo then
+            for ignoreIndex = 1, UsableIgnoreCount(C_FriendList.GetNumIgnores) do
+                local okInfo, ignoreInfo = pcall(C_FriendList.GetIgnoreInfo, ignoreIndex)
+                if okInfo then
+                    local ignoreName, ignoreNote
+                    if type(ignoreInfo) == "table" then
+                        ignoreName = ignoreInfo.name
+                        ignoreNote = ignoreInfo.note
+                    elseif type(ignoreInfo) == "string" then
+                        ignoreName = ignoreInfo
+                    end
+                    RecordIgnoreEntry(ignoreEntries, ignoreName, ignoreNote)
                 end
-                ignoreEntries[LowerCaseName(ignoreName)] = { name = ignoreName, note = ignoreNote }
             end
         end
-    elseif GetNumIgnores and GetIgnoreName then
-        for ignoreIndex = 1, GetNumIgnores() do
-            local ignoreName = GetIgnoreName(ignoreIndex)
-            if type(ignoreName) == "string" and ignoreName ~= "" then
-                ignoreEntries[LowerCaseName(ignoreName)] = { name = ignoreName, note = nil }
+        if C_FriendList.GetIgnoreName and C_FriendList.GetNumIgnores then
+            for ignoreIndex = 1, UsableIgnoreCount(C_FriendList.GetNumIgnores) do
+                local okName, ignoreName = pcall(C_FriendList.GetIgnoreName, ignoreIndex)
+                if okName then
+                    RecordIgnoreEntry(ignoreEntries, ignoreName, nil)
+                end
+            end
+        end
+    end
+    if GetNumIgnores and GetIgnoreName then
+        for ignoreIndex = 1, UsableIgnoreCount(GetNumIgnores) do
+            local okName, ignoreName = pcall(GetIgnoreName, ignoreIndex)
+            if okName then
+                RecordIgnoreEntry(ignoreEntries, ignoreName, nil)
             end
         end
     end
@@ -573,6 +605,7 @@ end
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PARTY_INVITE_REQUEST")
+eventFrame:RegisterEvent("FRIENDLIST_UPDATE")
 eventFrame:SetScript("OnEvent", function(self, eventName, ...)
     if eventName == "ADDON_LOADED" then
         local loadedAddOnName = ...
@@ -587,6 +620,10 @@ eventFrame:SetScript("OnEvent", function(self, eventName, ...)
         end
     elseif eventName == "PARTY_INVITE_REQUEST" then
         HandleGroupInvite(...)
+    elseif eventName == "FRIENDLIST_UPDATE" then
+        if windowFrame and windowFrame:IsShown() then
+            RefreshWindow()
+        end
     end
 end)
 
