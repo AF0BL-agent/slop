@@ -4,7 +4,7 @@ local InstanceBosses = {
     { abbreviation = "RFC", name = "Ragefire Chasm", finalBossName = "Bazzalan", finalBossLevel = 16, aliases = { "rfc", "ragefire" } },
     { abbreviation = "WC", name = "Wailing Caverns", finalBossName = "Mutanus the Devourer", finalBossLevel = 22, aliases = { "wc", "wailing" } },
     { abbreviation = "VC", name = "The Deadmines", finalBossName = "Edwin VanCleef", finalBossLevel = 21, aliases = { "vc", "dm", "deadmines" } },
-    { abbreviation = "SFK", name = "Shadowfang Keep", finalBossName = "Archmage Arugal", finalBossLevel = 26, aliases = { "sfk", "shadowfang" } },
+    { abbreviation = "SFK", name = "Shadowfang Keep", finalBossName = "Archmage Arugal", finalBossLevel = 24, aliases = { "sfk", "shadowfang" } },
     { abbreviation = "BFD", name = "Blackfathom Deeps", finalBossName = "Aku'mai", finalBossLevel = 28, aliases = { "bfd", "blackfathom" } },
     { abbreviation = "Stocks", name = "The Stockade", finalBossName = "Bazil Thredd", finalBossLevel = 29, aliases = { "stocks", "stockade", "stormwindstockade" } },
     { abbreviation = "Gnomer", name = "Gnomeregan", finalBossName = "Mekgineer Thermaplugg", finalBossLevel = 34, aliases = { "gnomer" } },
@@ -25,9 +25,9 @@ local InstanceBosses = {
     { abbreviation = "LBRS", name = "Lower Blackrock Spire", finalBossName = "Overlord Wyrmthalak", finalBossLevel = 60, aliases = { "lbrs" } },
     { abbreviation = "UBRS", name = "Upper Blackrock Spire", finalBossName = "General Drakkisath", finalBossLevel = 62, aliases = { "ubrs" } },
     { abbreviation = "Scholo", name = "Scholomance", finalBossName = "Darkmaster Gandling", finalBossLevel = 61, aliases = { "scholo" } },
-    { abbreviation = "Strat Main", name = "Stratholme: Main Gate", finalBossName = "Balnazzar", finalBossLevel = 62, aliases = { "stratmaingate", "stratlive" } },
-    { abbreviation = "Strat UD", name = "Stratholme: Service Gate", finalBossName = "Baron Rivendare", finalBossLevel = 62, aliases = { "stratservicegate", "stratud" } },
-    { abbreviation = "HoT", name = "The Hall of Thanes", finalBossName = "Durgen Dirgehammer", finalBossLevel = 16, aliases = { "hot", "hallofthanes", "thanes" } },
+    { abbreviation = "Strat Main", name = "Stratholme: Living", finalBossName = "Balnazzar", finalBossLevel = 62, aliases = { "stratmaingate", "stratlive", "living" } },
+    { abbreviation = "Strat UD", name = "Stratholme: Undead", finalBossName = "Baron Rivendare", finalBossLevel = 62, aliases = { "stratservicegate", "stratud", "undead" } },
+    { abbreviation = "HoT", name = "Hall of Thanes", finalBossName = "Durgen Dirgehammer", finalBossLevel = 16, aliases = { "hot", "hallofthanes", "thanes" } },
     { abbreviation = "RoL", name = "Ruins of Lordaeron", finalBossName = "Rath'mael", finalBossLevel = 20, aliases = { "rol", "ruins", "lordaeron" } },
     { abbreviation = "ESW", name = "Excavation Site: Wetlands", finalBossName = "Relic Guardian", finalBossLevel = 31, aliases = { "esw", "excavation", "wetlands" } },
     { abbreviation = "CoD", name = "City of Dalaran", finalBossName = "Shade of the Archmage", finalBossLevel = 33, aliases = { "cod", "dalaran" } },
@@ -43,8 +43,8 @@ local InstanceBosses = {
     { abbreviation = "AQ40", name = "Temple of Ahn'Qiraj", finalBossName = "C'Thun", aliases = { "aq40", "ahnqiraj" } },
     { abbreviation = "Naxx", name = "Naxxramas", finalBossName = "Kel'Thuzad", aliases = { "naxx" } },
     { abbreviation = "Ony", name = "Onyxia's Lair", finalBossName = "Onyxia", aliases = { "ony", "onyxia" } },
-    { abbreviation = "BD", name = "Barrow Deeps", aliases = { "bd", "barrow" } },
-    { abbreviation = "HS", name = "Hyjal Summit", aliases = { "hs", "hyjal", "summit" } },
+    { abbreviation = "BD", name = "Barrow Deeps", finalBossName = "Sonya Darkhallow", aliases = { "bd", "barrow", "sonya" } },
+    { abbreviation = "HS", name = "Hyjal Summit", finalBossName = "The Wild King", aliases = { "hs", "hyjal", "summit", "wildking" } },
     { abbreviation = "WSG", name = "Warsong Gulch", minimumEntryLevel = 10, aliases = { "wsg", "warsong" } },
     { abbreviation = "AB", name = "Arathi Basin", minimumEntryLevel = 20, aliases = { "ab", "arathi" } },
     { abbreviation = "DI", name = "Darkspear Islands", minimumEntryLevel = 30, aliases = { "darkspear" } },
@@ -74,18 +74,19 @@ for _, instance in ipairs(InstanceBosses) do
 end
 
 local function DescribeInstance(instance)
+    local namedInstance = instance.abbreviation .. " (" .. instance.name .. ")"
     if instance.minimumEntryLevel then
-        return instance.abbreviation .. " suggest L" .. instance.minimumEntryLevel .. "+"
+        return namedInstance .. " suggest L" .. instance.minimumEntryLevel .. "+"
     end
     if not instance.finalBossName then
-        return instance.abbreviation .. " final boss unconfirmed"
+        return namedInstance .. " final boss unconfirmed"
     end
     if not instance.finalBossLevel then
-        return instance.abbreviation .. " boss: " .. instance.finalBossName .. ", level unconfirmed"
+        return namedInstance .. " boss: " .. instance.finalBossName .. ", level unconfirmed"
     end
     local suggestedLevel = math.min(instance.finalBossLevel - 4, MaximumPlayerLevel)
     local suffix = (suggestedLevel < MaximumPlayerLevel and "+" or "")
-    return instance.abbreviation .. " boss: " .. instance.finalBossName .. " L" .. instance.finalBossLevel .. ", suggest L" .. suggestedLevel .. suffix
+    return namedInstance .. " boss: " .. instance.finalBossName .. " L" .. instance.finalBossLevel .. ", suggest L" .. suggestedLevel .. suffix
 end
 
 local function FindMatchingInstances(normalizedQuery)
@@ -113,12 +114,50 @@ local function ChatMessage(text, red, green, blue)
     end
 end
 
+local function SecretValue(value)
+    if issecretvalue then
+        local readable, secret = pcall(issecretvalue, value)
+        return readable and secret
+    end
+    return false
+end
+
+local function RecommendedAbbreviations(playerLevel)
+    local abbreviations = {}
+    for _, instance in ipairs(InstanceBosses) do
+        if instance.finalBossLevel
+            and playerLevel >= instance.finalBossLevel - 4
+            and playerLevel <= instance.finalBossLevel + 3 then
+            table.insert(abbreviations, instance.abbreviation)
+        end
+    end
+    return abbreviations
+end
+
+local function RecommendInstances()
+    local readable, playerLevel = pcall(UnitLevel, "player")
+    if not readable or type(playerLevel) ~= "number" or SecretValue(playerLevel) then
+        ChatMessage("LevelCheck: player level unreadable right now")
+        return
+    end
+    local abbreviations = RecommendedAbbreviations(playerLevel)
+    if #abbreviations == 0 then
+        ChatMessage("LevelCheck: nothing recommended at L" .. playerLevel)
+        return
+    end
+    ChatMessage(table.concat(abbreviations, ", "), 1.0, 0.6, 0.15)
+end
+
 SLASH_LEVELCHECK1 = "/levelcheck"
 SLASH_LEVELCHECK2 = "/level"
 SLASH_LEVELCHECK3 = "/lvl"
 SlashCmdList["LEVELCHECK"] = function(message)
     local rawQuery = message or ""
     local normalizedQuery = LowerAlpha(rawQuery)
+    if #normalizedQuery == 0 then
+        RecommendInstances()
+        return
+    end
     if #normalizedQuery < 2 then
         ChatMessage("Usage: /lvl instance - e.g. /lvl deadmines")
         return
