@@ -84,13 +84,33 @@ local SHARP_WEAPON_SUBCLASS_IDS = { [0] = true, [1] = true, [6] = true,
                                     [7] = true, [8] = true, [13] = true, [15] = true }
 local BLUNT_WEAPON_SUBCLASS_IDS = { [4] = true, [5] = true, [10] = true }
 
-local WEAPON_CONSUMABLE_KINDS = {
-    sharp = { "Rough Sharpening Stone", "Coarse Sharpening Stone", "Heavy Sharpening Stone",
-              "Solid Sharpening Stone", "Dense Sharpening Stone", "Elemental Sharpening Stone" },
-    blunt = { "Rough Weightstone", "Coarse Weightstone", "Heavy Weightstone",
-              "Solid Weightstone", "Dense Weightstone", "Elemental Weightstone" },
-    oil = { "Minor Wizard Oil", "Lesser Wizard Oil", "Wizard Oil", "Brilliant Wizard Oil",
-            "Minor Mana Oil", "Lesser Mana Oil", "Brilliant Mana Oil", "Frost Oil", "Shadow Oil" },
+local WEAPON_SUBCLASS_STAFF_ID = 10
+local WEAPON_SUBCLASS_DAGGER_ID = 15
+local WEAPON_SUBCLASS_SWORD_1H_ID = 7
+local WEAPON_SUBCLASS_SWORD_2H_ID = 8
+
+local WEAPON_CONSUMABLE_FAMILIES = {
+    { kind = "sharp",
+      itemNames = { "Rough Sharpening Stone", "Coarse Sharpening Stone", "Heavy Sharpening Stone",
+                    "Solid Sharpening Stone", "Dense Sharpening Stone", "Elemental Sharpening Stone" } },
+    { kind = "blunt",
+      itemNames = { "Rough Weightstone", "Coarse Weightstone", "Heavy Weightstone",
+                    "Solid Weightstone", "Dense Weightstone", "Elemental Weightstone" } },
+    { kind = "oil",
+      itemNames = { "Minor Wizard Oil", "Lesser Wizard Oil", "Wizard Oil", "Brilliant Wizard Oil",
+                    "Minor Mana Oil", "Lesser Mana Oil", "Brilliant Mana Oil", "Frost Oil",
+                    "Shadow Oil" } },
+    { kind = "imbue", classes = { "MAGE" }, weaponSubclassIds = { WEAPON_SUBCLASS_STAFF_ID },
+      itemNames = { "Scroll of Imbue Lesser Flame", "Scroll of Imbue Frost", "Scroll of Imbue Striking",
+                    "Scroll of Imbue Baleflame", "Scroll of Imbue Accuracy", "Scroll of Imbue Quickening",
+                    "Scroll of Imbue Balefrost", "Scroll of Imbue Flame", "Scroll of Imbue Greater Flame",
+                    "Scroll of Imbue Greater Frost", "Scroll of Imbue Precision" } },
+    { kind = "imbue", classes = { "MAGE" }, weaponSubclassIds = { WEAPON_SUBCLASS_DAGGER_ID },
+      itemNames = { "Scroll of Imbue Chillknife", "Scroll of Imbue Iceknife",
+                    "Scroll of Imbue Manablade" } },
+    { kind = "imbue", classes = { "MAGE" },
+      weaponSubclassIds = { WEAPON_SUBCLASS_SWORD_1H_ID, WEAPON_SUBCLASS_SWORD_2H_ID },
+      itemNames = { "Scroll of Imbue Spark" } },
 }
 
 local SCROLL_RANK_SUFFIXES = { "", " II", " III", " IV", " V", " VI", " VII", " VIII" }
@@ -98,6 +118,12 @@ local SCROLL_FAMILIES = {
     { buffName = "Scroll of Protection", rankCount = 7, overrideNames = {} },
     { buffName = "Scroll of Spirit", rankCount = 8,
       overrideNames = { "Divine Spirit", "Prayer of Spirit" } },
+    { buffName = "Scroll of Agility", rankCount = 8, overrideNames = {} },
+    { buffName = "Scroll of Intellect", rankCount = 8,
+      overrideNames = { "Arcane Intellect", "Arcane Brilliance" } },
+    { buffName = "Scroll of Stamina", rankCount = 8,
+      overrideNames = { "Power Word: Fortitude", "Prayer of Fortitude" } },
+    { buffName = "Scroll of Strength", rankCount = 8, overrideNames = {} },
 }
 
 local ELIXIR_KIND_BATTLE = "battle"
@@ -142,8 +168,10 @@ local CAMPFIRE_AURA_NAMES = { "Campfire Nearby", "Welcoming Campfire", "Camp Ben
 local CAMPFIRE_AURA_FAMILY = { ids = CAMPFIRE_AURA_IDS, names = CAMPFIRE_AURA_NAMES }
 
 local weaponConsumableKinds = {}
-for kindName, kindNames in pairs(WEAPON_CONSUMABLE_KINDS) do
-    for _, itemName in ipairs(kindNames) do weaponConsumableKinds[itemName] = kindName end
+for _, weaponFamily in ipairs(WEAPON_CONSUMABLE_FAMILIES) do
+    for _, itemName in ipairs(weaponFamily.itemNames) do
+        weaponConsumableKinds[itemName] = weaponFamily
+    end
 end
 
 local scrollItemNames = {}
@@ -161,6 +189,21 @@ end
 local elixirRecipesByName = {}
 for _, recipe in ipairs(ELIXIR_RECIPES) do
     elixirRecipesByName[recipe.name] = recipe
+end
+
+local FAMILIAR_RECIPES = {
+    { scrollName = "Scroll of Rat Familiar", auraNames = { "Rat Familiar" }, strength = 2 },
+    { scrollName = "Scroll of Frog Familiar", auraNames = { "Frog Familiar" }, strength = 6 },
+    { scrollName = "Scroll of Cat Familiar", auraNames = { "Cat Familiar" }, strength = 12 },
+}
+
+local familiarRecipesByScrollName = {}
+local familiarRecipesByAuraName = {}
+for _, familiarRecipe in ipairs(FAMILIAR_RECIPES) do
+    familiarRecipesByScrollName[familiarRecipe.scrollName] = familiarRecipe
+    for _, auraName in ipairs(familiarRecipe.auraNames) do
+        familiarRecipesByAuraName[auraName] = familiarRecipe
+    end
 end
 
 local CATEGORIES = {}
@@ -322,13 +365,15 @@ local function IsAtLeast(value, minimum)
 end
 
 local function ClassifyWeaponSubclass(classId, subclassId)
-    local classified, isWeapon, isSharp, isBlunt = pcall(function()
+    local classified, isWeapon, isSharp, isBlunt, subclassTargets = pcall(function()
         return classId == MELEE_WEAPON_CLASS_ID,
             SHARP_WEAPON_SUBCLASS_IDS[subclassId] == true,
-            BLUNT_WEAPON_SUBCLASS_IDS[subclassId] == true
+            BLUNT_WEAPON_SUBCLASS_IDS[subclassId] == true,
+            { [subclassId] = true }
     end)
     if classified then
-        return { isWeapon = isWeapon, sharp = isSharp, blunt = isBlunt }
+        return { isWeapon = isWeapon, sharp = isSharp, blunt = isBlunt,
+                 subclassTargets = subclassTargets }
     end
     return nil
 end
@@ -425,7 +470,8 @@ local function FindBaggedConsumables()
                 if itemReadable and type(itemInfo) == "table" and itemInfo.itemID then
                     local itemName = GetItemName(itemInfo.itemID)
                     if itemName and (weaponConsumableKinds[itemName] or scrollItemNames[itemName]
-                            or elixirRecipesByName[itemName]) then
+                            or elixirRecipesByName[itemName]
+                            or familiarRecipesByScrollName[itemName]) then
                         table.insert(found, {
                             name = itemName,
                             itemLevel = ReadBaggedItemLevel(itemInfo, itemInfo.itemID),
@@ -686,15 +732,28 @@ table.insert(CATEGORIES, {
 local function BaggedWeaponConsumablesFor(state, weapon)
     local names, seenNames = {}, {}
     for _, baggedItem in ipairs(state.baggedConsumables or {}) do
-        local kind = weaponConsumableKinds[baggedItem.name]
-        local appliesToWeapon = kind == "oil" and (weapon.sharp or weapon.blunt)
-            or (kind == "sharp" and weapon.sharp)
-            or (kind == "blunt" and weapon.blunt)
-        if appliesToWeapon and IsAtLeast(weapon.itemLevel, baggedItem.itemLevel)
-                and not seenNames[baggedItem.name] then
-            seenNames[baggedItem.name] = true
-            table.insert(names, baggedItem.name)
-            if #names >= MAX_BAGGED_ITEM_LABELS then break end
+        local weaponFamily = weaponConsumableKinds[baggedItem.name]
+        if weaponFamily and not seenNames[baggedItem.name]
+                and ClassApplicable(weaponFamily) then
+            local appliesToWeapon = false
+            if weaponFamily.kind == "oil" then
+                appliesToWeapon = weapon.sharp or weapon.blunt
+            elseif weaponFamily.kind == "sharp" then
+                appliesToWeapon = weapon.sharp
+            elseif weaponFamily.kind == "blunt" then
+                appliesToWeapon = weapon.blunt
+            else
+                for _, subclassId in ipairs(weaponFamily.weaponSubclassIds) do
+                    if weapon.subclassTargets and weapon.subclassTargets[subclassId] then
+                        appliesToWeapon = true
+                    end
+                end
+            end
+            if appliesToWeapon and IsAtLeast(weapon.itemLevel, baggedItem.itemLevel) then
+                seenNames[baggedItem.name] = true
+                table.insert(names, baggedItem.name)
+                if #names >= MAX_BAGGED_ITEM_LABELS then break end
+            end
         end
     end
     return names
@@ -702,7 +761,7 @@ end
 
 table.insert(CATEGORIES, {
     id = "weaponconsumables",
-    label = "Weapon stones/oils in bags",
+    label = "Weapon stones, oils and imbues in bags",
     needsWeaponEnchant = true,
     needsWeaponDetails = true,
     needsBagScan = true,
@@ -814,6 +873,34 @@ table.insert(CATEGORIES, {
         if FamilyMatch(CAMPFIRE_AURA_FAMILY, state.auraIds, state.auraNames) == nil then
             return "campfire buff"
         end
+        return nil
+    end,
+})
+table.insert(CATEGORIES, {
+    id = "familiars",
+    label = "Familiar scrolls (Mage only)",
+    classes = { "MAGE" },
+    needsBagScan = true,
+    check = function(_, state)
+        if not state.auraNames then return nil end
+        local activeStrength = nil
+        for auraName in pairs(state.auraNames) do
+            local activeRecipe = familiarRecipesByAuraName[auraName]
+            if activeRecipe and (not activeStrength or activeRecipe.strength > activeStrength) then
+                activeStrength = activeRecipe.strength
+            end
+        end
+        local names, seenNames = {}, {}
+        for _, baggedItem in ipairs(state.baggedConsumables or {}) do
+            local familiarRecipe = familiarRecipesByScrollName[baggedItem.name]
+            if familiarRecipe and not seenNames[familiarRecipe.scrollName]
+                    and (not activeStrength or activeStrength < familiarRecipe.strength) then
+                seenNames[familiarRecipe.scrollName] = true
+                table.insert(names, familiarRecipe.scrollName)
+                if #names >= MAX_BAGGED_ITEM_LABELS then break end
+            end
+        end
+        if #names > 0 then return "unused " .. table.concat(names, "/") .. " in bags" end
         return nil
     end,
 })
