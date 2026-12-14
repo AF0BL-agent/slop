@@ -8,7 +8,7 @@ items in your bags. Selecting it opens the quest journal at that quest.
 | Input | Where the entry appears |
 |---|---|
 | Gamepad (Gamepad UI enabled) | Focus a bag item, press **Y** (the item's *More Actions* menu) — "Open Quest" is appended after Blizzard's entries. |
-| Keyboard + mouse | Hold **Alt** and **right-click** a bag item — a small menu with the item's name and "Open Quest" opens at the cursor. |
+| Keyboard + mouse | Hold **Alt** and **right-click** a bag item — a small menu with the item's name and "Open Quest" opens at the cursor. With the **gamepad UI enabled** there is no popup (the gamepad UI anchors popups to the focused region, so a cursor-anchored menu lands off-screen): the quest opens directly.
 
 Why Alt+Right-click and not a plain right-click: in Forever's default bags an unmodified
 right-click *uses, equips or sells* the item and the client has no per-item context menu to
@@ -37,7 +37,9 @@ default; `/itemsource modifier` can switch to Ctrl or Shift, or `off`.
 
 The addon caches bag-slot to quest bindings and rebuilds the cache on `BAG_UPDATE_DELAYED`,
 `QUEST_LOG_UPDATE` and `GET_ITEM_INFO_RECEIVED` (0.25s debounce), so opening the Y menu does no
-game queries at all. Three passes per rebuild:
+game queries at all. Rebuilds are skipped while in combat (secret values can degrade the log
+data) and rerun on `PLAYER_REGEN_ENABLED`; bindings that survive re-resolution are kept per item
+while the quest is still in the log. Three passes per rebuild:
 
 1. `C_Container.GetContainerItemQuestInfo` — the quest an item starts.
 2. `GetQuestLogSpecialItemInfo` — usable quest items matched against the quests in the log.
@@ -52,6 +54,17 @@ pass `issecretvalue` guards before use.
 - `/itemsource` — show status and help.
 - `/itemsource details` — toggle the details-page mode.
 - `/itemsource modifier <alt|ctrl|shift|off>` — choose the keyboard trigger.
+- `/itemsource gamemenu` — toggle the Y menu entry (off removes the addon entry from the gamepad
+  popup entirely; useful for telling apart "the popup navigation broke because of the addon
+  entry" from a gamepad navigation issue of the popup itself).
+
+## Gamepad notes
+
+The Y menu entry is appended through `Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", ...)`, the addon
+extension point of the menu system. If controller navigation never enters the Y popup while the
+entry is present, compare with `/itemsource gamemenu off` (popup should then behave exactly like
+the vanilla one) and with the addon disabled; that decides whether the appended entry is what
+blocks gamepad navigation.
 
 ## Install
 

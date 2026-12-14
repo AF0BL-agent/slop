@@ -7,11 +7,15 @@ local BAG_INDICES = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
 local DEFAULTS = {
 	openDetailsPage = false,
 	modifier = "ALT",
+	gamepadMenuEntry = true,
 };
 
 local db;
 local slotQuests = {};
+local slotItems = {};
+local itemQuestByID = {};
 local rebuildScheduled = false;
+local rebuildNeededAfterCombat = false;
 local pendingEntry;
 
 local function UsableNumber(value)
@@ -47,6 +51,13 @@ end
 
 local function SlotKey(bagID, slot)
 	return bagID * 100 + slot;
+end
+
+local function IsQuestInLog(questID)
+	if not (C_QuestLog and C_QuestLog.GetLogIndexForQuestID) then
+		return false;
+	end
+	return (UsableNumber(C_QuestLog.GetLogIndexForQuestID(questID)) ~= nil);
 end
 
 local function BuildLogMaps(specialQuestByItemID, objectiveTexts)
@@ -101,6 +112,7 @@ local function RebuildSlotQuests()
 	BuildLogMaps(specialQuestByItemID, objectiveTexts);
 
 	local resolved = {};
+	local resolvedItems = {};
 
 	for bagIndex = 1, #BAG_INDICES do
 		local bagID = BAG_INDICES[bagIndex];
@@ -152,32 +164,46 @@ local function RebuildSlotQuests()
 				end
 			end
 
+			if not questID and itemID then
+				local knownQuestID = itemQuestByID[itemID];
+				if knownQuestID and IsQuestInLog and IsQuestInLog(knownQuestID) then
+					questID = knownQuestID;
+				end
+			end
+
+			if questID and itemID then
+				itemQuestByID[itemID] = questID;
+			end
+
 			resolved[key] = questID or false;
+			resolvedItems[key] = itemID;
 		end
 	end
 
 	slotQuests = resolved;
+	slotItems = resolvedItems;
 end
 
 local function ScheduleRebuild()
+	if InCombatLockdown and InCombatLockdown() then
+		rebuildNeededAfterCombat = true;
+		return;
+	end
 	if rebuildScheduled then
 		return;
 	end
 	rebuildScheduled = true;
 	C_Timer.After(0.25, function()
 		rebuildScheduled = false;
+		if InCombatLockdown and InCombatLockdown() then
+			rebuildNeededAfterCombat = true;
+			return;
+		end
 		local ok, err = pcall(RebuildSlotQuests);
 		if not ok then
 			print(MSG_PREFIX, "Quest item scan failed:", tostring(err));
 		end
 	end);
-end
-
-local function IsQuestInLog(questID)
-	if not (C_QuestLog and C_QuestLog.GetLogIndexForQuestID) then
-		return false;
-	end
-	return (UsableNumber(C_QuestLog.GetLogIndexForQuestID(questID)) ~= nil);
 end
 
 local function OpenQuestJournalToQuest(questID)
@@ -270,7 +296,7 @@ local function GetBagAndSlotFromOwner(ownerRegion)
 end
 
 local function OnMoreActionsMenu(ownerRegion, rootDescription)
-	if not db then
+	if not db or not db.gamepadMenuEntry then
 		return;
 	end
 
@@ -335,6 +361,12 @@ local function OnHandleModifiedItemClick(itemLink, itemLocation)
 		return;
 	end
 
+	local entry = { questID = questID, bagID = bagID, slot = slot };
+	if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+		OpenQuest(entry);
+		return;
+	end
+
 	local itemName;
 	if C_Item and C_Item.GetItemInfo then
 		local ok, name = pcall(C_Item.GetItemInfo, itemLink);
@@ -343,7 +375,7 @@ local function OnHandleModifiedItemClick(itemLink, itemLocation)
 		end
 	end
 	if not (MenuUtil and MenuUtil.CreateContextMenu) then
-		OpenQuest({ questID = questID, bagID = bagID, slot = slot });
+		OpenQuest(entry);
 		return;
 	end
 
@@ -352,7 +384,7 @@ local function OnHandleModifiedItemClick(itemLink, itemLocation)
 			rootDescription:CreateTitle(itemName);
 		end
 		rootDescription:CreateButton(ENTRY_LABEL, function()
-			OpenQuest({ questID = questID, bagID = bagID, slot = slot });
+			OpenQuest(entry);
 		end);
 	end);
 end
@@ -388,6 +420,10 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 			pendingEntry = nil;
 			RunOpen(entry);
 		end
+		if rebuildNeededAfterCombat then
+			rebuildNeededAfterCombat = false;
+			ScheduleRebuild();
+		end
 	elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" or event == "QUEST_LOG_UPDATE" or event == "GET_ITEM_INFO_RECEIVED" then
 		if db then
 			ScheduleRebuild();
@@ -422,15 +458,19 @@ SlashCmdList.ITEMSOURCE = function(msg)
 		else
 			print(MSG_PREFIX, "Usage: /itemsource modifier <alt|ctrl|shift|off>");
 		end
+	elseif cmd == "gamemenu" then
+		db.gamepadMenuEntry = not db.gamepadMenuEntry;
+		print(MSG_PREFIX, "\"Open Quest\" in the gamepad Y menu:", db.gamepadMenuEntry and "ON" or "OFF");
 	else
 		local trigger = db.modifier == "OFF" and "no keyboard trigger" or (db.modifier .. "+Right Click");
 		local detailsState = db.openDetailsPage and "ON" or "OFF";
 		print(MSG_PREFIX, "\"Open Quest\" appears on quest items in your bags:");
 		print(MSG_PREFIX, "- Gamepad: focus the item, press Y (More Actions).");
-		print(MSG_PREFIX, "- Keyboard + mouse:", trigger, "on the item.");
+		print(MSG_PREFIX, "- Keyboard + mouse:", trigger, "on the item; with the gamepad UI on it opens the quest directly.");
 		print(MSG_PREFIX, "It selects the quest and opens the quest journal on its zone; quests not in the log open their offer.");
 		print(MSG_PREFIX, "In combat the open is queued until you leave combat.");
 		print(MSG_PREFIX, "/itemsource details  - toggle opening the quest's details page (currently " .. detailsState .. ")");
 		print(MSG_PREFIX, "/itemsource modifier <alt|ctrl|shift|off>  - choose the keyboard trigger (currently " .. db.modifier .. ")");
+		print(MSG_PREFIX, "/itemsource gamemenu  - toggle the Y menu entry (currently " .. (db.gamepadMenuEntry and "ON" or "OFF") .. ")");
 	end
 end
