@@ -19,7 +19,7 @@ default; `/itemsource modifier` can switch to Ctrl or Shift, or `off`.
 
 ## What "Open Quest" does
 
-- Quest is in the log: the quest is selected (`C_QuestLog.SetSelectedQuest`) and the client opens
+- Quest in the log: the quest is selected (`C_QuestLog.SetSelectedQuest`) and the client opens
   the map/journal window on the quest's zone (`GetQuestUiMapID`, falling back to the player's
   zone). The quest is visible and selected in the journal; the details page is one click away.
 - `/itemsource details` switches to Blizzard's direct opener
@@ -27,14 +27,25 @@ default; `/itemsource modifier` can switch to Ctrl or Shift, or `off`.
   shown. While that page is open, quest-pin refreshes on the map can run tainted and get blocked
   in combat ("Interface action failed because of an AddOn"), so it is off by default.
 - The item starts a quest that is not in the log yet: the quest offer dialog is shown instead
-  (skipped while a merchant window is open, so nothing is ever sold).
+  (refused while a merchant window is open, and re-checked at pick time so nothing is ever sold).
+- In combat every open is queued and runs on `PLAYER_REGEN_ENABLED` ("In combat - opening
+  ... when you leave combat."), because opening panels from addon code while restricted produces
+  "ItemSource has been blocked from an action only available to the Blizzard UI" /
+  "Interface action failed because of an AddOn".
 
-## Quest item detection
+## Quest detection (cached)
 
-`C_Container.GetContainerItemQuestInfo` supplies the quest an item starts. For usable quest items
-that are not quest starters, the addon matches the item against the special items of the quests
-currently in your log. Plain items get no entry; the entry also appears for bank slots while the
-bank is being visited.
+The addon caches bag-slot to quest bindings and rebuilds the cache on `BAG_UPDATE_DELAYED`,
+`QUEST_LOG_UPDATE` and `GET_ITEM_INFO_RECEIVED` (0.25s debounce), so opening the Y menu does no
+game queries at all. Three passes per rebuild:
+
+1. `C_Container.GetContainerItemQuestInfo` — the quest an item starts.
+2. `GetQuestLogSpecialItemInfo` — usable quest items matched against the quests in the log.
+3. Objective text of the quests in the log (`C_QuestLog.GetQuestObjectives`) contains the item's
+   name — covers turn-in, courier and collect items such as Warsong supplies or letters.
+
+Plain items get no entry. Bank slots resolve while the bank is being visited. All resolved values
+pass `issecretvalue` guards before use.
 
 ## Commands
 

@@ -2,6 +2,6 @@
 ## Title: ItemSource
 ## Notes: Open a quest item's quest in the quest journal
 ## Author: AF0BL-agent
-## Version: 1.0
+## Version: 1.1
 ## SavedVariables: ItemSourceDB
 ItemSource.lua

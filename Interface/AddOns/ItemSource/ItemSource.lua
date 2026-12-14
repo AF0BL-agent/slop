@@ -2,6 +2,7 @@ local addonName = ...;
 
 local MSG_PREFIX = "|cff9fd55fItemSource|r:";
 local ENTRY_LABEL = "Open Quest";
+local BAG_INDICES = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
 
 local DEFAULTS = {
 	openDetailsPage = false,
@@ -9,62 +10,174 @@ local DEFAULTS = {
 };
 
 local db;
+local slotQuests = {};
+local rebuildScheduled = false;
+local pendingEntry;
 
-local function GetItemIDFromLink(link)
-	if type(link) ~= "string" then
+local function UsableNumber(value)
+	if type(value) ~= "number" then
 		return nil;
 	end
-	return tonumber(string.match(link, "item:(%d+)"));
+	if issecretvalue and issecretvalue(value) then
+		return nil;
+	end
+	if value <= 0 then
+		return nil;
+	end
+	return value;
 end
 
-local function ResolveQuestIDForSlot(bagID, slot)
-	if not (bagID and slot) then
+local function UsableString(value)
+	if type(value) ~= "string" then
 		return nil;
 	end
-
-	if not (C_Container and C_Container.GetContainerItemQuestInfo) then
+	if issecretvalue and issecretvalue(value) then
 		return nil;
 	end
+	return value;
+end
 
-	local questInfo = C_Container.GetContainerItemQuestInfo(bagID, slot);
-	if questInfo and questInfo.questID and questInfo.questID > 0 then
-		return questInfo.questID;
-	end
-
-	local itemID;
-	if C_Container.GetContainerItemLink then
-		itemID = GetItemIDFromLink(C_Container.GetContainerItemLink(bagID, slot));
-	end
-	if not itemID then
+local function GetItemIDFromLink(link)
+	local usableLink = UsableString(link);
+	if not usableLink then
 		return nil;
 	end
+	return tonumber(string.match(usableLink, "item:(%d+)"));
+end
 
+local function SlotKey(bagID, slot)
+	return bagID * 100 + slot;
+end
+
+local function BuildLogMaps(specialQuestByItemID, objectiveTexts)
 	if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetQuestIDForLogIndex) then
-		return nil;
-	end
-	if type(GetQuestLogSpecialItemInfo) ~= "function" then
-		return nil;
+		return;
 	end
 
-	local numEntries = C_QuestLog.GetNumQuestLogEntries();
-	for logIndex = 1, (numEntries or 0) do
-		local questID = C_QuestLog.GetQuestIDForLogIndex(logIndex);
+	local numEntries = UsableNumber(C_QuestLog.GetNumQuestLogEntries());
+	if not numEntries then
+		return;
+	end
+
+	for logIndex = 1, numEntries do
+		local questID = UsableNumber(C_QuestLog.GetQuestIDForLogIndex(logIndex));
 		if questID then
-			local itemString = GetQuestLogSpecialItemInfo(logIndex);
-			if type(itemString) == "string" and GetItemIDFromLink(itemString) == itemID then
-				return questID;
+			if type(GetQuestLogSpecialItemInfo) == "function" then
+				local ok, itemString, extraA, extraB = pcall(GetQuestLogSpecialItemInfo, logIndex);
+				if ok then
+					for candidate = 1, 3 do
+						local itemID = GetItemIDFromLink(select(candidate, itemString, extraA, extraB));
+						if itemID then
+							specialQuestByItemID[itemID] = questID;
+							break;
+						end
+					end
+				end
+			end
+
+			if C_QuestLog.GetQuestObjectives then
+				local objectivesOk, objectives = pcall(C_QuestLog.GetQuestObjectives, questID);
+				if objectivesOk and type(objectives) == "table" then
+					local texts = {};
+					for objectiveIndex = 1, #objectives do
+						local objective = objectives[objectiveIndex];
+						local text = UsableString(objective and objective.text);
+						if text then
+							texts[#texts + 1] = string.lower(text);
+						end
+					end
+					if #texts > 0 then
+						objectiveTexts[questID] = texts;
+					end
+				end
 			end
 		end
 	end
+end
 
-	return nil;
+local function RebuildSlotQuests()
+	local specialQuestByItemID = {};
+	local objectiveTexts = {};
+	BuildLogMaps(specialQuestByItemID, objectiveTexts);
+
+	local resolved = {};
+
+	for bagIndex = 1, #BAG_INDICES do
+		local bagID = BAG_INDICES[bagIndex];
+		local numSlots = UsableNumber(C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bagID));
+		for slot = 1, (numSlots or 0) do
+			local key = SlotKey(bagID, slot);
+			local questID;
+
+			if C_Container.GetContainerItemQuestInfo then
+				local ok, questInfo = pcall(C_Container.GetContainerItemQuestInfo, bagID, slot);
+				if ok and type(questInfo) == "table" then
+					questID = UsableNumber(questInfo.questID);
+				end
+			end
+
+			local itemID;
+			if C_Container.GetContainerItemLink then
+				local linkOk, itemLink = pcall(C_Container.GetContainerItemLink, bagID, slot);
+				if linkOk then
+					itemID = GetItemIDFromLink(itemLink);
+				end
+			end
+
+			if not questID and itemID then
+				questID = specialQuestByItemID[itemID];
+			end
+
+			if not questID and itemID then
+				local name;
+				if C_Item and C_Item.GetItemInfo then
+					local nameOk, itemName = pcall(C_Item.GetItemInfo, "item:" .. itemID);
+					if nameOk then
+						name = UsableString(itemName);
+					end
+				end
+				if name then
+					local lowerName = string.lower(name);
+					for candidateQuestID, texts in pairs(objectiveTexts) do
+						for textIndex = 1, #texts do
+							if string.find(texts[textIndex], lowerName, 1, true) then
+								questID = candidateQuestID;
+								break;
+							end
+						end
+						if questID then
+							break;
+						end
+					end
+				end
+			end
+
+			resolved[key] = questID or false;
+		end
+	end
+
+	slotQuests = resolved;
+end
+
+local function ScheduleRebuild()
+	if rebuildScheduled then
+		return;
+	end
+	rebuildScheduled = true;
+	C_Timer.After(0.25, function()
+		rebuildScheduled = false;
+		local ok, err = pcall(RebuildSlotQuests);
+		if not ok then
+			print(MSG_PREFIX, "Quest item scan failed:", tostring(err));
+		end
+	end);
 end
 
 local function IsQuestInLog(questID)
 	if not (C_QuestLog and C_QuestLog.GetLogIndexForQuestID) then
 		return false;
 	end
-	return (C_QuestLog.GetLogIndexForQuestID(questID) ~= nil);
+	return (UsableNumber(C_QuestLog.GetLogIndexForQuestID(questID)) ~= nil);
 end
 
 local function OpenQuestJournalToQuest(questID)
@@ -79,12 +192,18 @@ local function OpenQuestJournalToQuest(questID)
 
 	local uiMapID;
 	if GetQuestUiMapID then
-		uiMapID = GetQuestUiMapID(questID);
+		local ok, mapID = pcall(GetQuestUiMapID, questID);
+		if ok then
+			uiMapID = UsableNumber(mapID);
+		end
 	end
-	if (not uiMapID or uiMapID == 0) and C_Map and C_Map.GetBestMapForUnit then
-		uiMapID = C_Map.GetBestMapForUnit("player");
+	if not uiMapID and C_Map and C_Map.GetBestMapForUnit then
+		local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player");
+		if ok then
+			uiMapID = UsableNumber(mapID);
+		end
 	end
-	if uiMapID and uiMapID ~= 0 and C_Map and C_Map.OpenWorldMap then
+	if uiMapID and C_Map and C_Map.OpenWorldMap then
 		C_Map.OpenWorldMap(uiMapID);
 	end
 end
@@ -94,19 +213,43 @@ local function OpenQuestOffer(bagID, slot)
 		print(MSG_PREFIX, "Close the merchant window before opening a quest offer.");
 		return;
 	end
+	local stillThere = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bagID, slot);
+	if not stillThere then
+		return;
+	end
 	if C_Container and C_Container.UseContainerItem then
 		C_Container.UseContainerItem(bagID, slot);
 	end
 end
 
-local function OpenQuest(questID, bagID, slot)
-	if not questID then
-		return;
+local function RunOpen(entry)
+	local ok, err = pcall(function()
+		if IsQuestInLog(entry.questID) then
+			OpenQuestJournalToQuest(entry.questID);
+		elseif entry.bagID and entry.slot then
+			OpenQuestOffer(entry.bagID, entry.slot);
+		end
+	end);
+	if not ok then
+		print(MSG_PREFIX, "Opening the quest failed:", tostring(err));
 	end
-	if IsQuestInLog(questID) then
-		OpenQuestJournalToQuest(questID);
-	elseif bagID and slot then
-		OpenQuestOffer(bagID, slot);
+end
+
+local function OpenQuest(entry)
+	if InCombatLockdown and InCombatLockdown() then
+		pendingEntry = entry;
+		local title;
+		if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+			local ok, questTitle = pcall(C_QuestLog.GetTitleForQuestID, entry.questID);
+			if ok then
+				title = UsableString(questTitle);
+			end
+		end
+		print(MSG_PREFIX, "In combat - opening", title and ("\"" .. title .. "\"") or "the quest", "when you leave combat.");
+	else
+		C_Timer.After(0, function()
+			RunOpen(entry);
+		end);
 	end
 end
 
@@ -136,13 +279,13 @@ local function OnMoreActionsMenu(ownerRegion, rootDescription)
 		return;
 	end
 
-	local questID = ResolveQuestIDForSlot(bagID, slot);
+	local questID = slotQuests[SlotKey(bagID, slot)];
 	if not questID then
 		return;
 	end
 
 	rootDescription:CreateButton(ENTRY_LABEL, function()
-		OpenQuest(questID, bagID, slot);
+		OpenQuest({ questID = questID, bagID = bagID, slot = slot });
 	end);
 end
 
@@ -187,26 +330,29 @@ local function OnHandleModifiedItemClick(itemLink, itemLocation)
 	end
 
 	local bagID, slot = itemLocation:GetBagAndSlot();
-	local questID = ResolveQuestIDForSlot(bagID, slot);
+	local questID = slotQuests[SlotKey(bagID, slot)];
 	if not questID then
 		return;
 	end
 
 	local itemName;
 	if C_Item and C_Item.GetItemInfo then
-		itemName = C_Item.GetItemInfo(itemLink);
+		local ok, name = pcall(C_Item.GetItemInfo, itemLink);
+		if ok then
+			itemName = UsableString(name);
+		end
 	end
 	if not (MenuUtil and MenuUtil.CreateContextMenu) then
-		OpenQuest(questID, bagID, slot);
+		OpenQuest({ questID = questID, bagID = bagID, slot = slot });
 		return;
 	end
 
 	MenuUtil.CreateContextMenu(UIParent, function(_, rootDescription)
-		if type(itemName) == "string" then
+		if itemName then
 			rootDescription:CreateTitle(itemName);
 		end
 		rootDescription:CreateButton(ENTRY_LABEL, function()
-			OpenQuest(questID, bagID, slot);
+			OpenQuest({ questID = questID, bagID = bagID, slot = slot });
 		end);
 	end);
 end
@@ -217,18 +363,35 @@ end
 
 local eventFrame = CreateFrame("Frame");
 eventFrame:RegisterEvent("ADDON_LOADED");
-eventFrame:SetScript("OnEvent", function(self, event, loadedName)
-	if event == "ADDON_LOADED" and loadedName == addonName then
-		if type(ItemSourceDB) ~= "table" then
-			ItemSourceDB = {};
-		end
-		for key, value in pairs(DEFAULTS) do
-			if ItemSourceDB[key] == nil then
-				ItemSourceDB[key] = value;
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD");
+eventFrame:RegisterEvent("BAG_UPDATE_DELAYED");
+eventFrame:RegisterEvent("QUEST_LOG_UPDATE");
+eventFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED");
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED");
+eventFrame:SetScript("OnEvent", function(self, event, arg1)
+	if event == "ADDON_LOADED" then
+		if arg1 == addonName then
+			if type(ItemSourceDB) ~= "table" then
+				ItemSourceDB = {};
 			end
+			for key, value in pairs(DEFAULTS) do
+				if ItemSourceDB[key] == nil then
+					ItemSourceDB[key] = value;
+				end
+			end
+			db = ItemSourceDB;
+			ScheduleRebuild();
 		end
-		db = ItemSourceDB;
-		self:UnregisterEvent("ADDON_LOADED");
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		if pendingEntry then
+			local entry = pendingEntry;
+			pendingEntry = nil;
+			RunOpen(entry);
+		end
+	elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" or event == "QUEST_LOG_UPDATE" or event == "GET_ITEM_INFO_RECEIVED" then
+		if db then
+			ScheduleRebuild();
+		end
 	end
 end);
 
@@ -266,6 +429,7 @@ SlashCmdList.ITEMSOURCE = function(msg)
 		print(MSG_PREFIX, "- Gamepad: focus the item, press Y (More Actions).");
 		print(MSG_PREFIX, "- Keyboard + mouse:", trigger, "on the item.");
 		print(MSG_PREFIX, "It selects the quest and opens the quest journal on its zone; quests not in the log open their offer.");
+		print(MSG_PREFIX, "In combat the open is queued until you leave combat.");
 		print(MSG_PREFIX, "/itemsource details  - toggle opening the quest's details page (currently " .. detailsState .. ")");
 		print(MSG_PREFIX, "/itemsource modifier <alt|ctrl|shift|off>  - choose the keyboard trigger (currently " .. db.modifier .. ")");
 	end
