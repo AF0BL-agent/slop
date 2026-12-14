@@ -6,33 +6,21 @@ local PureCasterClassTokens = {
     WARLOCK = true,
 }
 
-local AutoAttackToggleSpellIdentifiers = {
-    MainHandAttack = 6603,
-    AutoShot = 75,
-    WandShoot = 5019,
-}
-
-local AutoAttackToggleStateActive = "active"
-local AutoAttackToggleStateInactive = "inactive"
-local AutoAttackToggleStateUnknown = "unknown"
+local AutoAttackSpellIds = { 6603, 75, 5019 }
 
 local SwingRecencyWindowSeconds = 5
 
-local SwingTimerOverlayDefinitions = {
-    { swingTimerFrameName = "SwingTimerMainHandFrame" },
-    { swingTimerFrameName = "SwingTimerOffHandFrame" },
-    { swingTimerFrameName = "SwingTimerRangedFrame" },
+local SwingTimerFrameNames = {
+    "SwingTimerMainHandFrame",
+    "SwingTimerOffHandFrame",
+    "SwingTimerRangedFrame",
 }
 
 local ConditionEvaluationIntervalSeconds = 0.15
 local AlertBlinkPeriodSeconds = 0.3
-local AlertBlinkVisibleFractionOfPeriod = 0.5
+local AlertBlinkVisiblePhaseSeconds = 0.15
 local AlertBlinkVisibleAlpha = 0.65
 local AlertBlinkHiddenAlpha = 0.0
-local AlertBlinkColorRed = 1.0
-local AlertBlinkColorGreen = 0.15
-local AlertBlinkColorBlue = 0.15
-local AlertOverlayTextureDrawLayer = "BACKGROUND"
 
 local IsSecretValue = issecretvalue or function(_probedValue) return false end
 
@@ -45,8 +33,7 @@ local LastPlayerSwingTimeSeconds = nil
 local AlertDriverFrame = CreateFrame("Frame")
 
 local function ResolveTrackedSwingTimers()
-    for _, swingTimerOverlayDefinition in ipairs(SwingTimerOverlayDefinitions) do
-        local swingTimerFrameName = swingTimerOverlayDefinition.swingTimerFrameName
+    for _, swingTimerFrameName in ipairs(SwingTimerFrameNames) do
         if not TrackedSwingTimersByName[swingTimerFrameName] then
             local swingTimerFrame = _G[swingTimerFrameName]
             if swingTimerFrame then
@@ -55,9 +42,9 @@ local function ResolveTrackedSwingTimers()
                 alertOverlayFrame:SetFrameLevel(swingTimerFrame:GetFrameLevel() + 1)
                 alertOverlayFrame:SetPoint("TOPLEFT", swingTimerFrame, "TOPLEFT", 0, 0)
                 alertOverlayFrame:SetPoint("BOTTOMRIGHT", swingTimerFrame, "BOTTOMRIGHT", 0, 0)
-                local alertOverlayTexture = alertOverlayFrame:CreateTexture(nil, AlertOverlayTextureDrawLayer)
+                local alertOverlayTexture = alertOverlayFrame:CreateTexture(nil, "BACKGROUND")
                 alertOverlayTexture:SetAllPoints(true)
-                alertOverlayTexture:SetColorTexture(AlertBlinkColorRed, AlertBlinkColorGreen, AlertBlinkColorBlue, 1)
+                alertOverlayTexture:SetColorTexture(1.0, 0.15, 0.15, 1)
                 alertOverlayFrame:SetAlpha(AlertBlinkHiddenAlpha)
                 alertOverlayFrame:Hide()
                 TrackedSwingTimersByName[swingTimerFrameName] = {
@@ -76,40 +63,20 @@ local function ArePlayerSwingsRecent()
     return (GetTime() - LastPlayerSwingTimeSeconds) <= SwingRecencyWindowSeconds
 end
 
-local function AssessAutoAttackToggleState()
-    local isAnyToggleActive = false
-    local isAnyToggleStateUnknown = false
-    for _, autoAttackSpellIdentifier in pairs(AutoAttackToggleSpellIdentifiers) do
-        local isToggleStateKnown, isToggleActive = pcall(IsCurrentSpell, autoAttackSpellIdentifier)
+local function AreAutoAttacksHappening()
+    local toggleStateUnknown = false
+    for _, spellId in ipairs(AutoAttackSpellIds) do
+        local isToggleStateKnown, isToggleActive = pcall(IsCurrentSpell, spellId)
         if not isToggleStateKnown or IsSecretValue(isToggleActive) then
-            isAnyToggleStateUnknown = true
+            toggleStateUnknown = true
         elseif isToggleActive == true then
-            isAnyToggleActive = true
+            return true
         end
     end
-    if isAnyToggleActive then
-        return AutoAttackToggleStateActive
+    if toggleStateUnknown then
+        return ArePlayerSwingsRecent()
     end
-    if isAnyToggleStateUnknown then
-        return AutoAttackToggleStateUnknown
-    end
-    return AutoAttackToggleStateInactive
-end
-
-local function AreAutoAttacksHappening()
-    local autoAttackToggleState = AssessAutoAttackToggleState()
-    if autoAttackToggleState == AutoAttackToggleStateActive then
-        return true
-    end
-    if autoAttackToggleState == AutoAttackToggleStateInactive then
-        return false
-    end
-    return ArePlayerSwingsRecent()
-end
-
-local function IsPlayerAssignedHealerRole()
-    local assignedGroupRole = UnitGroupRolesAssigned and UnitGroupRolesAssigned("player")
-    return assignedGroupRole == "HEALER"
+    return false
 end
 
 local function ShouldBlinkForMissingAutoAttacks()
@@ -123,23 +90,22 @@ local function ShouldBlinkForMissingAutoAttacks()
     if not UnitAffectingCombat("player") then
         return false
     end
-    if IsPlayerAssignedHealerRole() then
+    if UnitGroupRolesAssigned and UnitGroupRolesAssigned("player") == "HEALER" then
         return false
     end
-    if AreAutoAttacksHappening() then
-        return false
-    end
-    return true
+    return not AreAutoAttacksHappening()
 end
 
-local function StartAlertBlink()
-    IsAlertBlinking = true
+local function SetAlertBlink(shouldBlink)
+    if shouldBlink == IsAlertBlinking then
+        return
+    end
+    IsAlertBlinking = shouldBlink
     AlertBlinkClockSeconds = 0
-    ResolveTrackedSwingTimers()
-end
-
-local function StopAlertBlink()
-    IsAlertBlinking = false
+    if shouldBlink then
+        ResolveTrackedSwingTimers()
+        return
+    end
     for _, trackedSwingTimer in pairs(TrackedSwingTimersByName) do
         trackedSwingTimer.alertOverlayFrame:Hide()
     end
@@ -147,8 +113,7 @@ end
 
 local function ApplyAlertBlinkToAllSwingTimerOverlays()
     ResolveTrackedSwingTimers()
-    local secondsIntoCurrentBlinkPeriod = AlertBlinkClockSeconds % AlertBlinkPeriodSeconds
-    local blinkIsInVisiblePhase = secondsIntoCurrentBlinkPeriod < AlertBlinkPeriodSeconds * AlertBlinkVisibleFractionOfPeriod
+    local blinkIsInVisiblePhase = AlertBlinkClockSeconds % AlertBlinkPeriodSeconds < AlertBlinkVisiblePhaseSeconds
     local alertOverlayAlpha = blinkIsInVisiblePhase and AlertBlinkVisibleAlpha or AlertBlinkHiddenAlpha
     for _, trackedSwingTimer in pairs(TrackedSwingTimersByName) do
         if trackedSwingTimer.swingTimerFrame:IsShown() then
@@ -160,20 +125,11 @@ local function ApplyAlertBlinkToAllSwingTimerOverlays()
     end
 end
 
-local function EvaluateAlertBlinkState()
-    local shouldBlinkForMissingAutoAttacks = ShouldBlinkForMissingAutoAttacks()
-    if shouldBlinkForMissingAutoAttacks and not IsAlertBlinking then
-        StartAlertBlink()
-    elseif not shouldBlinkForMissingAutoAttacks and IsAlertBlinking then
-        StopAlertBlink()
-    end
-end
-
 AlertDriverFrame:SetScript("OnUpdate", function(_alertDriverFrame, elapsedFrameSeconds)
     SecondsUntilNextConditionEvaluation = SecondsUntilNextConditionEvaluation - elapsedFrameSeconds
     if SecondsUntilNextConditionEvaluation <= 0 then
         SecondsUntilNextConditionEvaluation = ConditionEvaluationIntervalSeconds
-        EvaluateAlertBlinkState()
+        SetAlertBlink(ShouldBlinkForMissingAutoAttacks())
     end
     if IsAlertBlinking then
         AlertBlinkClockSeconds = AlertBlinkClockSeconds + elapsedFrameSeconds
