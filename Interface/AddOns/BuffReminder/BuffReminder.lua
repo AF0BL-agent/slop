@@ -174,7 +174,6 @@ local ELIXIRS = {
 local STAT_CLASS_BUFFS = {
     intellect = { "Arcane Intellect", "Arcane Brilliance" },
     spirit = { "Divine Spirit", "Prayer of Spirit" },
-    health = { "Power Word: Fortitude", "Prayer of Fortitude" },
 }
 
 local FAMILIAR_RECIPES = {
