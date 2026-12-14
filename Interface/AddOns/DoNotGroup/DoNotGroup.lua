@@ -672,6 +672,66 @@ local function HandleGroupInvite(...)
     ChatMessage("DoNotGroup: declined group invite from " .. inviterName .. " (" .. declineSource .. ")", 1.0, 0.3, 0.3)
 end
 
+local announcedGroupMembers = {}
+
+local function ReadableGroupMemberName(unit)
+    local ok, unitName = pcall(UnitName, unit)
+    if not ok or type(unitName) ~= "string" or unitName == "" then
+        return nil
+    end
+    if issecretvalue and issecretvalue(unitName) then
+        return nil
+    end
+    return unitName
+end
+
+local function GroupAnnouncementText(combinedEntry)
+    local reason = (combinedEntry.sharedEntry and combinedEntry.sharedEntry.reason) or ""
+    if reason == "" and not combinedEntry.shared and combinedEntry.ignored then
+        reason = "ignored"
+    end
+    if reason == "" then
+        return "DoNotGroup: " .. combinedEntry.name .. " is in your group"
+    end
+    return "DoNotGroup: " .. combinedEntry.name .. " is in your group (" .. reason .. ")"
+end
+
+local function AnnounceListedGroupMember(unit, combinedEntries, currentListed)
+    if UnitIsUnit and UnitIsUnit(unit, "player") then
+        return
+    end
+    local unitName = ReadableGroupMemberName(unit)
+    local lowerName = unitName and LowerCaseName(unitName)
+    if not lowerName or lowerName == LowerCaseName(PlayerName()) or not combinedEntries[lowerName] then
+        return
+    end
+    if not currentListed[lowerName] then
+        if not announcedGroupMembers[lowerName] then
+            ChatMessage(GroupAnnouncementText(combinedEntries[lowerName]), 1.0, 0.6, 0.15)
+        end
+        currentListed[lowerName] = true
+    end
+end
+
+local function AnnounceListedGroupMembers()
+    local ok, memberCount = pcall(function()
+        return GetNumGroupMembers and GetNumGroupMembers()
+    end)
+    if not ok or type(memberCount) ~= "number" or memberCount <= 0 then
+        announcedGroupMembers = {}
+        return
+    end
+    local raidOk, inRaid = pcall(IsInRaid)
+    local unitPrefix = raidOk and inRaid == true and "raid" or "party"
+    local lastUnitIndex = (raidOk and inRaid == true) and memberCount or memberCount - 1
+    local combinedEntries = BuildCombinedEntries()
+    local listedMembers = {}
+    for unitIndex = 1, lastUnitIndex do
+        AnnounceListedGroupMember(unitPrefix .. unitIndex, combinedEntries, listedMembers)
+    end
+    announcedGroupMembers = listedMembers
+end
+
 local function HandleSlash(message)
     local commandArguments = message or ""
     if commandArguments:match("^%s*$") then
@@ -685,6 +745,8 @@ local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PARTY_INVITE_REQUEST")
 eventFrame:RegisterEvent("FRIENDLIST_UPDATE")
+eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:SetScript("OnEvent", function(self, eventName, ...)
     if eventName == "ADDON_LOADED" then
         local loadedAddOnName = ...
@@ -703,6 +765,8 @@ eventFrame:SetScript("OnEvent", function(self, eventName, ...)
         if windowFrame and windowFrame:IsShown() then
             RefreshWindow()
         end
+    elseif eventName == "GROUP_ROSTER_UPDATE" or eventName == "PLAYER_ENTERING_WORLD" then
+        pcall(AnnounceListedGroupMembers)
     end
 end)
 
