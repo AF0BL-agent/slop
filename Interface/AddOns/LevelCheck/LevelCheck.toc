@@ -2,5 +2,5 @@
 ## Title: LevelCheck
 ## Notes: Check what level characters should enter an instance
 ## Author: AF0BL-agent
-## Version: 1.0
+## Version: 1.0.1
 LevelCheck.lua
