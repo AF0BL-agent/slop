@@ -527,94 +527,52 @@ local function MaybeRemind()
     ChatMessage("You're missing " .. table.concat(labels, " + "), 1.0, 0.6, 0.15)
 end
 
-local function AddSliderValueReadout(sliderControl, settingVariable)
-    local anchor = sliderControl.Slider or sliderControl
-    if not anchor.CreateFontString then return end
-    local readout = anchor:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    readout:SetPoint("LEFT", anchor, "RIGHT", 6, 1)
-    local function ShowValue(_, value)
-        readout:SetText(string.format("%dm", NormalizeMinutes(type(value) == "number" and value or GetInterval())))
-    end
-    ShowValue()
-    if sliderControl.Slider and sliderControl.Slider.HookScript then
-        sliderControl.Slider:HookScript("OnValueChanged", ShowValue)
-    end
-    if Settings and Settings.SetOnValueChangedCallback then
-        pcall(Settings.SetOnValueChangedCallback, settingVariable, ShowValue)
-    end
+local settingsCategory
+
+local function MinutesLabel(minutes)
+    return minutes .. "m"
 end
 
 local function RegisterSettings()
-    if not (Settings and Settings.VarType and Settings.VarType.Number
-            and Settings.RegisterVerticalLayoutCategory and Settings.RegisterProxySetting
+    EnsureDB()
+    if not (Settings and Settings.VarType and Settings.RegisterVerticalLayoutCategory
+            and Settings.RegisterProxySetting and Settings.RegisterAddOnSetting
+            and Settings.CreateSliderOptions and Settings.CreateSlider and Settings.CreateCheckbox
             and Settings.RegisterAddOnCategory) then
         return
     end
-    local categoryCreated, settingsCategory = pcall(Settings.RegisterVerticalLayoutCategory, ADDON_NAME)
-    if not categoryCreated or not settingsCategory then return end
-    local settingVariable = ADDON_NAME .. ".minutesBetweenReminders"
-    local proxyCreated, proxySetting = pcall(Settings.RegisterProxySetting, settingsCategory,
-        settingVariable, Settings.VarType.Number, "Minutes between reminders",
+    local categoryCreated, category = pcall(Settings.RegisterVerticalLayoutCategory, ADDON_NAME)
+    if not categoryCreated or not category then return end
+    settingsCategory = category
+    local intervalCreated, intervalSetting = pcall(Settings.RegisterProxySetting, category,
+        ADDON_NAME .. ".minutesBetweenReminders", Settings.VarType.Number, "Minutes between reminders",
         DEFAULT_INTERVAL_MINUTES, GetInterval, SetInterval)
-    if not proxyCreated or not proxySetting then return end
-    local optionsCreated, sliderOptions = pcall(Settings.CreateSliderOptions, MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES, 1)
-    if optionsCreated and sliderOptions and Settings.CreateSlider then
-        local sliderCreated, sliderControl = pcall(Settings.CreateSlider, settingsCategory,
-            proxySetting, sliderOptions, "Minimum minutes between reminders")
-        if sliderCreated and sliderControl then
-            pcall(AddSliderValueReadout, sliderControl, settingVariable)
+    if intervalCreated and intervalSetting then
+        local optionsCreated, sliderOptions = pcall(Settings.CreateSliderOptions, MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES, 1)
+        if optionsCreated and sliderOptions then
+            pcall(function() sliderOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, MinutesLabel) end)
+            pcall(Settings.CreateSlider, category, intervalSetting, sliderOptions, "Minimum minutes between reminders")
         end
     end
-    pcall(Settings.RegisterAddOnCategory, settingsCategory)
-end
-
-local categoriesPanel
-local categoriesCategory
-
-local function BuildCategoriesPanel()
-    if categoriesPanel then return end
-    categoriesPanel = CreateFrame("Frame", ADDON_NAME .. "CategoriesPanel", UIParent)
-    local panel = categoriesPanel
-    panel:SetSize(360, 50 + #CATEGORIES * 30)
-    panel:EnableMouse(true)
-    panel:SetClampedToScreen(true)
-    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("Buff Reminder categories")
-    for index, category in ipairs(CATEGORIES) do
-        local checkbox = CreateFrame("CheckButton", ADDON_NAME .. "Category" .. index, panel,
-            "InterfaceOptionsCheckButtonTemplate")
-        checkbox:SetPoint("TOPLEFT", 16, -48 - (index - 1) * 30)
-        checkbox.Text:SetText(category.label)
-        checkbox:SetChecked(GetCategoryEnabled(category))
-        if not ClassApplicable(category) then
-            checkbox:SetEnabled(false)
-            checkbox.Text:SetTextColor(0.4, 0.4, 0.4)
+    for _, reminderCategory in ipairs(CATEGORIES) do
+        if ClassApplicable(reminderCategory) then
+            local created, categorySetting = pcall(Settings.RegisterAddOnSetting, category,
+                ADDON_NAME .. ".categories." .. reminderCategory.id, reminderCategory.id,
+                BuffReminderDB.categories, type(true), reminderCategory.label, true)
+            if created and categorySetting then
+                pcall(Settings.CreateCheckbox, category, categorySetting)
+            end
         end
-        checkbox:SetScript("OnClick", function(self)
-            EnsureDB()
-            BuffReminderDB.categories[category.id] = self:GetChecked() and true or false
-        end)
     end
-end
-
-local function RegisterCategorySettings()
-    if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
-    BuildCategoriesPanel()
-    if not categoriesPanel then return end
-    local registered, panelCategory = pcall(Settings.RegisterCanvasLayoutCategory, categoriesPanel, "Buff Reminder categories")
-    if not registered or not panelCategory then return end
-    categoriesCategory = panelCategory
-    pcall(Settings.RegisterAddOnCategory, panelCategory)
+    pcall(Settings.RegisterAddOnCategory, category)
 end
 
 local function OpenSettings()
-    BuildCategoriesPanel()
-    if categoriesCategory and Settings and Settings.OpenToCategory then
-        local opened = pcall(Settings.OpenToCategory, categoriesCategory.ID or categoriesCategory)
-        if opened then return end
+    if settingsCategory and Settings and Settings.OpenToCategory
+            and pcall(Settings.OpenToCategory, settingsCategory.ID) then
+        return
     end
-    if categoriesPanel then categoriesPanel:Show() end
+    ChatMessage("Buff Reminder: options page unavailable; edit BuffReminderDB instead.")
 end
 
 CATEGORIES = {
@@ -770,7 +728,7 @@ frame:SetScript("OnEvent", function(_, event)
     classFamilies = (playerClass and CLASS_BUFF_FAMILIES[playerClass]) or {}
     EnsureDB()
     ChatMessage(STARTUP_MESSAGE)
-    RegisterCategorySettings()
+    RegisterSettings()
     pollLeft = FIRST_CHECK_DELAY_SECONDS
 end)
 
@@ -827,5 +785,3 @@ SlashCmdList.BUFFREMINDER = function(msg)
         end
     end
 end
-
-RegisterSettings()

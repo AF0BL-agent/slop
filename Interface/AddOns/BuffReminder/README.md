@@ -14,9 +14,9 @@ enabled check fails:
 - weapon stones, oils and mage imbue scrolls unused in your bags: sharpening stones only for bladed weapons, weightstones only for blunt weapons, imbue scrolls only for their target staff, dagger or sword, and only while the equipped weapon's unbuffed item level reaches the consumable's item level
 - scrolls unused in your bags (protection, spirit, agility, intellect, stamina, strength), skipped while a scroll buff of that family or a stronger same-stat buff is active
 - familiar scrolls unused in your bags (mage only), skipped while a familiar of equal or higher Intellect is already summoned
-- elixirs or flasks unused in your bags. Forever allows one elixir per stat plus one flask: an elixir is suggested unless every stat it gives is already covered by an active elixir of equal or higher item level or by the class buff for that stat (Arcane Intellect, Divine Spirit, Power Word: Fortitude); a flask is suggested unless a flask is already active
+- elixirs or flasks unused in your bags. Forever allows one elixir per stat plus one flask: an elixir is suggested unless every stat it gives is already covered by an active elixir of equal or higher item level or by the class buff for that stat (Arcane Intellect, Divine Spirit, Power Word: Fortitude); Mark of the Wild covers no elixir; a flask is suggested unless a flask is already active
 
-Toggle categories under Options > Buff Reminder categories; class-specific
-checks grey out on other classes. Settings persist in SavedVariables.
+Options > Add-ons > BuffReminder holds the reminder interval and one checkbox per
+check; checks for other classes are not listed. Settings persist in SavedVariables.
 
 `/buffs` status, `/buffs detail` per category, `/buffs options` settings.
