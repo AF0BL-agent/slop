@@ -7,7 +7,7 @@ items in your bags. Selecting it opens the quest journal at that quest.
 
 | Input | Where the entry appears |
 |---|---|
-| Gamepad (Gamepad UI enabled) | With the controller UI active, **Alt + right-click** the item (a keyboard and mouse is needed) — the quest opens directly, no popup. The gamepad **Y** *More Actions* popup gets no entry. |
+| Gamepad (Gamepad UI enabled) | With the controller UI active, focus the item and press **Y** (*More Actions*): **Open Quest** appears as the popup's last entry, only on quest items. **Alt + right-click** the item (a keyboard and mouse is needed) still opens the quest directly, no popup. |
 | Keyboard + mouse | Hold **Alt** and **right-click** a bag item — a small menu with the item's name and "Open Quest" opens at the cursor. With the **gamepad UI enabled** there is no popup (the gamepad UI anchors popups to the focused region, so a cursor-anchored menu lands off-screen): the quest opens directly.
 
 Why Alt+Right-click and not a plain right-click: in Forever's default bags an unmodified
@@ -54,13 +54,20 @@ pass `issecretvalue` guards before use.
 - `/itemsource` — show status and help.
 - `/itemsource details` — toggle the details-page mode.
 - `/itemsource modifier <alt|ctrl|shift|off>` — choose the keyboard trigger.
+- `/itemsource gamemenu` — toggle the Y popup entry (on by default).
 
 ## Gamepad notes
 
-The gamepad Y popup entry was removed. On this client an entry added by addon code runs inside the
-popup's build, and the popup then cannot be navigated with the controller: the cursor stays on the item and
-"Interface action failed because of an AddOn" appears in chat. The keyboard and mouse
-Alt+Right-click menu is the way to open the quest.
+With gamepad mode on, the bag item's **Y** (*More Actions*) popup is built by the client from its own entry
+list (the `moreActionsMenuEntries` of the More Actions prompted binding on the combined bags frame's
+footer), and ItemSource appends its "Open Quest" entry to the end of that list once per session. The
+previous 1.2 approach instead used `Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", ...)` to write the entry
+from addon code while the popup was being built, and that popup then lost controller navigation
+("Interface action failed because of an AddOn"), which is why 1.3 dropped it; entries created by the
+client's own generator from the list do not have that problem. The entry is registered on
+`PLAYER_ENTERING_WORLD`, on `BAG_UPDATE_DELAYED` events after login, when the client's gamepad footer setup
+wires the More Actions binding into the combined bags footer, and when `/itemsource gamemenu` is switched
+on; it is removed again by `/itemsource gamemenu` with it off. Not yet verified in game.
 
 ## Install
 
