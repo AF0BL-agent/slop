@@ -7,7 +7,6 @@ local BAG_INDICES = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
 local DEFAULTS = {
 	openDetailsPage = false,
 	modifier = "ALT",
-	gamepadMenuEntry = true,
 };
 
 local db;
@@ -279,48 +278,6 @@ local function OpenQuest(entry)
 	end
 end
 
-local function GetBagAndSlotFromOwner(ownerRegion)
-	if type(ownerRegion) ~= "table" then
-		return nil;
-	end
-	if type(ownerRegion.GetBagID) ~= "function" or type(ownerRegion.GetID) ~= "function" then
-		return nil;
-	end
-
-	local okBag, bagID = pcall(ownerRegion.GetBagID, ownerRegion);
-	local okSlot, slot = pcall(ownerRegion.GetID, ownerRegion);
-	if not (okBag and okSlot) or not (bagID and slot) then
-		return nil;
-	end
-	return bagID, slot;
-end
-
-local function OnMoreActionsMenu(ownerRegion, rootDescription)
-	if not db or not db.gamepadMenuEntry then
-		return;
-	end
-
-	local bagID, slot = GetBagAndSlotFromOwner(ownerRegion);
-	if not bagID then
-		return;
-	end
-
-	local questID = slotQuests[SlotKey(bagID, slot)];
-	if not questID then
-		return;
-	end
-
-	rootDescription:CreateButton(ENTRY_LABEL, function()
-		OpenQuest({ questID = questID, bagID = bagID, slot = slot });
-	end);
-end
-
-if Menu and Menu.ModifyMenu then
-	Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", OnMoreActionsMenu);
-else
-	print(MSG_PREFIX, "Blizzard_Menu is missing; the gamepad Y entry is unavailable.");
-end
-
 local MODIFIED_CLICK_ACTIONS = { "CHATLINK", "DRESSUP", "EXPANDITEM", "SPLITSTACK" };
 
 local function TriggerModifierHeld()
@@ -454,23 +411,18 @@ SlashCmdList.ITEMSOURCE = function(msg)
 			print(MSG_PREFIX, "Keyboard trigger set to", value .. "+Right Click.");
 		elseif value == "OFF" then
 			db.modifier = "OFF";
-			print(MSG_PREFIX, "Keyboard trigger disabled. The gamepad Y menu stays available.");
+			print(MSG_PREFIX, "Keyboard trigger disabled.");
 		else
 			print(MSG_PREFIX, "Usage: /itemsource modifier <alt|ctrl|shift|off>");
 		end
-	elseif cmd == "gamemenu" then
-		db.gamepadMenuEntry = not db.gamepadMenuEntry;
-		print(MSG_PREFIX, "\"Open Quest\" in the gamepad Y menu:", db.gamepadMenuEntry and "ON" or "OFF");
 	else
 		local trigger = db.modifier == "OFF" and "no keyboard trigger" or (db.modifier .. "+Right Click");
 		local detailsState = db.openDetailsPage and "ON" or "OFF";
 		print(MSG_PREFIX, "\"Open Quest\" appears on quest items in your bags:");
-		print(MSG_PREFIX, "- Gamepad: focus the item, press Y (More Actions).");
 		print(MSG_PREFIX, "- Keyboard + mouse:", trigger, "on the item; with the gamepad UI on it opens the quest directly.");
 		print(MSG_PREFIX, "It selects the quest and opens the quest journal on its zone; quests not in the log open their offer.");
 		print(MSG_PREFIX, "In combat the open is queued until you leave combat.");
 		print(MSG_PREFIX, "/itemsource details  - toggle opening the quest's details page (currently " .. detailsState .. ")");
 		print(MSG_PREFIX, "/itemsource modifier <alt|ctrl|shift|off>  - choose the keyboard trigger (currently " .. db.modifier .. ")");
-		print(MSG_PREFIX, "/itemsource gamemenu  - toggle the Y menu entry (currently " .. (db.gamepadMenuEntry and "ON" or "OFF") .. ")");
 	end
 end

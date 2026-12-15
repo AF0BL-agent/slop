@@ -7,7 +7,7 @@ items in your bags. Selecting it opens the quest journal at that quest.
 
 | Input | Where the entry appears |
 |---|---|
-| Gamepad (Gamepad UI enabled) | Focus a bag item, press **Y** (the item's *More Actions* menu) — "Open Quest" is appended after Blizzard's entries. |
+| Gamepad (Gamepad UI enabled) | With the controller UI active, **Alt + right-click** the item (a keyboard and mouse is needed) — the quest opens directly, no popup. The gamepad **Y** *More Actions* popup gets no entry. |
 | Keyboard + mouse | Hold **Alt** and **right-click** a bag item — a small menu with the item's name and "Open Quest" opens at the cursor. With the **gamepad UI enabled** there is no popup (the gamepad UI anchors popups to the focused region, so a cursor-anchored menu lands off-screen): the quest opens directly.
 
 Why Alt+Right-click and not a plain right-click: in Forever's default bags an unmodified
@@ -36,7 +36,7 @@ default; `/itemsource modifier` can switch to Ctrl or Shift, or `off`.
 ## Quest detection (cached)
 
 The addon caches bag-slot to quest bindings and rebuilds the cache on `BAG_UPDATE_DELAYED`,
-`QUEST_LOG_UPDATE` and `GET_ITEM_INFO_RECEIVED` (0.25s debounce), so opening the Y menu does no
+`QUEST_LOG_UPDATE` and `GET_ITEM_INFO_RECEIVED` (0.25s debounce), so opening the keyboard and mouse menu does no
 game queries at all. Rebuilds are skipped while in combat (secret values can degrade the log
 data) and rerun on `PLAYER_REGEN_ENABLED`; bindings that survive re-resolution are kept per item
 while the quest is still in the log. Three passes per rebuild:
@@ -54,17 +54,13 @@ pass `issecretvalue` guards before use.
 - `/itemsource` — show status and help.
 - `/itemsource details` — toggle the details-page mode.
 - `/itemsource modifier <alt|ctrl|shift|off>` — choose the keyboard trigger.
-- `/itemsource gamemenu` — toggle the Y menu entry (off removes the addon entry from the gamepad
-  popup entirely; useful for telling apart "the popup navigation broke because of the addon
-  entry" from a gamepad navigation issue of the popup itself).
 
 ## Gamepad notes
 
-The Y menu entry is appended through `Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", ...)`, the addon
-extension point of the menu system. If controller navigation never enters the Y popup while the
-entry is present, compare with `/itemsource gamemenu off` (popup should then behave exactly like
-the vanilla one) and with the addon disabled; that decides whether the appended entry is what
-blocks gamepad navigation.
+The gamepad Y popup entry was removed. On this client an entry added by addon code runs inside the
+popup's build, and the popup then cannot be navigated with the controller: the cursor stays on the item and
+"Interface action failed because of an AddOn" appears in chat. The keyboard and mouse
+Alt+Right-click menu is the way to open the quest.
 
 ## Install
 
@@ -77,9 +73,3 @@ World of Warcraft\_forever_\Interface\AddOns\ItemSource\ItemSource.lua
 
 Restart the client if the addon does not appear (a fresh addon folder is not always picked up by
 /reload).
-
-## If a patch changes things
-
-The gamepad menu tag is `MORE_CONTEXT_ACTIONS`. If a client patch changes how the item menu is
-built, open the item menu (Y) and run `/dump Menu.GetOpenMenuTags()` to check the tag, and compare
-against `Blizzard_GamepadSharedUtility/PromptedBindings/PromptedBinding.lua`.
