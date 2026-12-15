@@ -10,17 +10,18 @@ local TICK_SECONDS = 0.1
 local ENTER_TICKS = 3
 local EXIT_TICKS = 3
 local DEADZONE = 0.25
-local MODES = { "strafes", "turns" }
-local DEFAULT_MODE = "strafes"
-local ROW_LABEL = "left stick left/right while auto running"
+local SHOOTING_SPELLS = { 5019, 75 }
+local AUTO_RUN_LABEL = "Left stick turns instead of strafing while auto running"
+local SHOOTING_LABEL = "Left stick turns instead of strafing while shooting"
 local RUN_LABEL = "run speed while steering"
 local SPEED_LABEL = "steering speed"
-local DROPDOWN_DESCRIPTION = "strafes is stock behavior. turns steers left/right like the arrow keys while auto running; a firm backward push still stops, a firm forward push still ends auto run."
+local AUTO_RUN_DESCRIPTION = "Checked: left stick left/right steers like the arrow keys while auto running, so auto run keeps going; a firm backward push still stops, a firm forward push still ends auto run. Unchecked: stock behavior, any left stick input breaks auto run."
+local SHOOTING_DESCRIPTION = "Checked: left stick left/right turns the character while wand shooting or Auto Shot is active, so shooting keeps going when the target moves behind you. Unchecked: stock behavior, left/right strafes and stops shooting."
 local RUN_DESCRIPTION = "Never drop to walking speed while steering. Off leaves the stock run and walk threshold."
-local SPEED_DESCRIPTION = "Turn rate used to steer while auto running."
+local SPEED_DESCRIPTION = "Turn rate used to steer while auto running or shooting."
 
 local db
-local active = false
+local active, shooting = false, false
 local enterT, exitT = 0, 0
 local appliedCVars = {}
 
@@ -51,12 +52,23 @@ local function TankTurnValue()
     return tostring(speed)
 end
 
+local function IsShooting()
+    if not db.turnWhileShooting then return false end
+    for _, spellID in ipairs(SHOOTING_SPELLS) do
+        local called, current = pcall(IsCurrentSpell, spellID)
+        if called and not (issecretvalue and issecretvalue(current)) and current == true then
+            return true
+        end
+    end
+    return false
+end
+
 local function SyncCVars()
-    if not db or UnitAffectingCombat("player") then return end
+    if not db then return end
     local overrides
-    if active then
+    if active or shooting then
         overrides = { [TANK_CVAR] = TankTurnValue() }
-        if db.runSpeedSteering ~= false then
+        if active and db.runSpeedSteering ~= false then
             overrides[RUN_CVAR] = RUN_VALUE
         end
     end
@@ -109,17 +121,10 @@ end
 
 local function OnTick()
     if not db then return end
-    if UnitAffectingCombat("player") then
+    shooting = IsShooting()
+    if UnitAffectingCombat("player") or not db.turnWhileAutoRun then
         enterT, exitT = 0, 0
-        if active then
-            active = false
-            RestoreSaved()
-        end
-        return
-    end
-    if db.mode ~= "turns" then
-        enterT, exitT = 0, 0
-        if active then active = false end
+        active = false
         SyncCVars()
         return
     end
@@ -177,26 +182,16 @@ local function BuildSettings()
         return ok and setting or nil
     end
 
-    local modeSetting = Register("mode", type(DEFAULT_MODE), ROW_LABEL, DEFAULT_MODE)
+    local autoRunSetting = Register("turnWhileAutoRun", type(true), AUTO_RUN_LABEL, false)
+    local shootingSetting = Register("turnWhileShooting", type(true), SHOOTING_LABEL, false)
     local runSetting = Register("runSpeedSteering", type(true), RUN_LABEL, true)
     local speedSetting = Register("steeringSpeed", type(1), SPEED_LABEL, 1)
 
-    local createDropdown = Settings.CreateDropdown or Settings.CreateDropDown
-    if modeSetting and createDropdown and Settings.CreateControlTextContainer then
-        local optionsCreated, options = pcall(function()
-            local container = Settings.CreateControlTextContainer()
-            for _, mode in ipairs(MODES) do
-                container:Add(mode, mode)
-            end
-            return container:GetData()
-        end)
-        if optionsCreated and options then
-            local dropdownCreated = pcall(createDropdown, category, modeSetting,
-                function() return options end, DROPDOWN_DESCRIPTION)
-            if not dropdownCreated then
-                print("ControllerFoibles: dropdown control unavailable, edit ControllerFoiblesDB.mode")
-            end
-        end
+    if autoRunSetting and Settings.CreateCheckbox then
+        pcall(Settings.CreateCheckbox, category, autoRunSetting, AUTO_RUN_DESCRIPTION)
+    end
+    if shootingSetting and Settings.CreateCheckbox then
+        pcall(Settings.CreateCheckbox, category, shootingSetting, SHOOTING_DESCRIPTION)
     end
     if runSetting and Settings.CreateCheckbox then
         pcall(Settings.CreateCheckbox, category, runSetting, RUN_DESCRIPTION)
@@ -215,23 +210,18 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("PLAYER_REGEN_DISABLED")
-f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         db = ControllerFoiblesDB or {}
         ControllerFoiblesDB = db
-        if db.mode ~= "turns" then db.mode = DEFAULT_MODE end
+        if db.mode == "turns" then db.turnWhileAutoRun = true end
+        db.mode = nil
         BuildSettings()
     elseif event == "PLAYER_LOGIN" and db then
         RestoreSaved()
         C_Timer.NewTicker(TICK_SECONDS, OnTick)
     elseif event == "PLAYER_REGEN_DISABLED" then
         enterT, exitT = 0, 0
-        if active then
-            active = false
-            RestoreSaved()
-        end
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        RestoreSaved()
+        active = false
     end
 end)
