@@ -17,12 +17,14 @@ local addedHeaderText
 local scrollChild
 local listScrollFrame
 local autoDeclineCheck
+local ignoreChatsCheck
 local addNameInput
 local addReasonInput
 local rowFrames = {}
 local sortBy = "name"
 local sortAscending = true
 local RefreshWindow
+local ApplyIgnoreChats
 
 local function ChatMessage(text, red, green, blue)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
@@ -369,6 +371,7 @@ local function BuildRow(combinedEntry, rowIndex)
         removeButton:SetPoint("RIGHT", rowFrame, "RIGHT", -4, 0)
         removeButton:SetScript("OnClick", function()
             SharedList.entries[combinedEntry.key] = nil
+            ApplyIgnoreChats()
             RefreshWindow()
         end)
         local removeText = removeButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -390,6 +393,7 @@ local function AddStoredEntry(rawName, reason)
         addedBy = PlayerName(),
         addedAt = CurrentDate(),
     }
+    ApplyIgnoreChats()
     return displayName
 end
 
@@ -433,6 +437,7 @@ local function AdoptIgnores()
     else
         ChatMessage("DoNotGroup: imported 0 ignore list entries; " .. ignoreDiagnostics, 1.0, 0.3, 0.3)
     end
+    ApplyIgnoreChats()
 end
 
 local function CreateWindow()
@@ -590,6 +595,17 @@ local function CreateWindow()
     autoDeclineCheck:SetScript("OnClick", function(self)
         Settings.autoDecline = self:GetChecked() and true or false
     end)
+
+    ignoreChatsCheck = CreateFrame("CheckButton", nil, windowFrame, "UICheckButtonTemplate")
+    ignoreChatsCheck:SetPoint("LEFT", autoDeclineLabel, "RIGHT", 40, 0)
+    ignoreChatsCheck:SetHitRectInsets(0, -80, 0, 0)
+    local ignoreChatsLabel = windowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    ignoreChatsLabel:SetPoint("LEFT", ignoreChatsCheck, "RIGHT", 2, 0)
+    ignoreChatsLabel:SetText("Ignore chats")
+    ignoreChatsCheck:SetScript("OnClick", function(self)
+        Settings.ignoreChats = self:GetChecked() and true or false
+        ApplyIgnoreChats()
+    end)
 end
 
 RefreshWindow = function()
@@ -630,6 +646,7 @@ RefreshWindow = function()
     scrollChild:SetHeight(math.max(#displayEntries * ROW_HEIGHT, 1))
     listScrollFrame:UpdateScrollChildRect()
     autoDeclineCheck:SetChecked(Settings.autoDecline)
+    ignoreChatsCheck:SetChecked(Settings.ignoreChats)
 end
 
 local function ToggleWindow()
@@ -732,6 +749,58 @@ local function AnnounceListedGroupMembers()
     announcedGroupMembers = listedMembers
 end
 
+local HIDDEN_CHAT_EVENTS = { "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_TEXT_EMOTE", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_WHISPER", "CHAT_MSG_AFK", "CHAT_MSG_DND" }
+local listedChatNames
+local ownChatName
+local chatFilterRegistered = false
+
+local function RebuildListedChatNames()
+    pcall(function()
+        if not Settings or Settings.ignoreChats ~= true then
+            listedChatNames = nil
+            return
+        end
+        ownChatName = LowerCaseName(PlayerName())
+        local rebuiltChatNames = {}
+        for lowerName in pairs(BuildCombinedEntries()) do
+            rebuiltChatNames[lowerName] = true
+        end
+        listedChatNames = rebuiltChatNames
+    end)
+end
+
+local function HideListedChat(chatFrame, eventName, message, sender, ...)
+    if not listedChatNames then
+        return false
+    end
+    if type(sender) ~= "string" then
+        return false
+    end
+    local plainName = sender:match("^[^%-]*")
+    local lowerName = LowerCaseName(plainName)
+    return lowerName ~= ownChatName and listedChatNames[lowerName] == true
+end
+
+ApplyIgnoreChats = function()
+    if Settings and Settings.ignoreChats == true and ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter then
+        RebuildListedChatNames()
+        if not chatFilterRegistered then
+            for _, eventName in ipairs(HIDDEN_CHAT_EVENTS) do
+                ChatFrameUtil.AddMessageEventFilter(eventName, HideListedChat)
+            end
+            chatFilterRegistered = true
+        end
+        return
+    end
+    if chatFilterRegistered and ChatFrameUtil and ChatFrameUtil.RemoveMessageEventFilter then
+        for _, eventName in ipairs(HIDDEN_CHAT_EVENTS) do
+            ChatFrameUtil.RemoveMessageEventFilter(eventName, HideListedChat)
+        end
+        chatFilterRegistered = false
+    end
+    listedChatNames = nil
+end
+
 local function HandleSlash(message)
     local commandArguments = message or ""
     if commandArguments:match("^%s*$") then
@@ -755,9 +824,11 @@ eventFrame:SetScript("OnEvent", function(self, eventName, ...)
             DoNotGroupShared.entries = DoNotGroupShared.entries or {}
             DoNotGroupShared.settings = DoNotGroupShared.settings or {}
             DoNotGroupShared.settings.autoDecline = DoNotGroupShared.settings.autoDecline == true
+            DoNotGroupShared.settings.ignoreChats = DoNotGroupShared.settings.ignoreChats == true
             DoNotGroupShared.settings.declineWhisper = nil
             SharedList = DoNotGroupShared
             Settings = DoNotGroupShared.settings
+            ApplyIgnoreChats()
         end
     elseif eventName == "PARTY_INVITE_REQUEST" then
         HandleGroupInvite(...)
@@ -765,6 +836,7 @@ eventFrame:SetScript("OnEvent", function(self, eventName, ...)
         if windowFrame and windowFrame:IsShown() then
             RefreshWindow()
         end
+        ApplyIgnoreChats()
     elseif eventName == "GROUP_ROSTER_UPDATE" or eventName == "PLAYER_ENTERING_WORLD" then
         pcall(AnnounceListedGroupMembers)
     end
