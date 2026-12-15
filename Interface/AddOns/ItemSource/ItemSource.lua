@@ -5,7 +5,7 @@ local ENTRY_LABEL = "Open Quest";
 local BAG_INDICES = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
 
 local DEFAULTS = {
-	openDetailsPage = false,
+	openDetailsPage = true,
 	modifier = "ALT",
 	gamepadMenuEntry = true,
 };
@@ -279,7 +279,8 @@ local function OpenQuest(entry)
 	end
 end
 
-local gamepadEntryAdded = false;
+local yPopupHandled = false;
+local gamepadTicker;
 
 local function GetBagAndSlotFromButton(button)
 	if type(button) ~= "table" then
@@ -297,118 +298,86 @@ local function GetBagAndSlotFromButton(button)
 	return bagID, slot;
 end
 
-local function FindMoreActionsBinding()
-	local ok, binding = pcall(function()
-		local bagsFrame = _G.ContainerFrameCombinedBags;
-		if type(bagsFrame) ~= "table" then
-			return nil;
-		end
-		local footer = bagsFrame.gamepadFooter;
-		if type(footer) ~= "table" or type(footer.promptedBindings) ~= "table" then
-			return nil;
-		end
-		for index = 1, #footer.promptedBindings do
-			local candidate = footer.promptedBindings[index];
-			if type(candidate) == "table" and type(candidate.footerBinding) == "table"
-				and type(candidate.footerBinding.moreActionsMenuEntries) == "table"
-				and #candidate.footerBinding.moreActionsMenuEntries > 0 then
-				return candidate;
-			end
-		end
-		return nil;
+local function OpenQuestForCurrentButtonItem()
+	local ok, button = pcall(function()
+		return SmartNavigation:GetCurrentButton();
 	end);
-	if ok then
-		return binding;
-	end
-	return nil;
-end
-
-local function HasGamepadEntry(binding)
-	local entries = binding.footerBinding.moreActionsMenuEntries;
-	for index = 1, #entries do
-		local entry = entries[index];
-		if type(entry) == "table" and entry.label == ENTRY_LABEL then
-			return true;
-		end
-	end
-	return false;
-end
-
-local function AddGamepadEntry(binding)
-	table.insert(binding.footerBinding.moreActionsMenuEntries, {
-		label = ENTRY_LABEL,
-		func = function(button)
-			local bagID, slot = GetBagAndSlotFromButton(button);
-			if not bagID then
-				return;
-			end
-			local questID = slotQuests[SlotKey(bagID, slot)];
-			if not questID then
-				return;
-			end
-			OpenQuest({ questID = questID, bagID = bagID, slot = slot });
-		end,
-		condition = function(button)
-			if not db or not db.gamepadMenuEntry then
-				return false;
-			end
-			local bagID, slot = GetBagAndSlotFromButton(button);
-			if not bagID then
-				return false;
-			end
-			local questID = slotQuests[SlotKey(bagID, slot)];
-			return questID ~= nil and questID ~= false;
-		end,
-	});
-	gamepadEntryAdded = true;
-end
-
-local function TryAddGamepadEntry()
-	if gamepadEntryAdded or not db or not db.gamepadMenuEntry then
+	if not ok then
 		return;
 	end
-	pcall(function()
-		local binding = FindMoreActionsBinding();
-		if not binding then
-			return;
-		end
-		if HasGamepadEntry(binding) then
-			gamepadEntryAdded = true;
-			return;
-		end
-		AddGamepadEntry(binding);
-	end);
+
+	local bagID, slot = GetBagAndSlotFromButton(button);
+	if not bagID then
+		return;
+	end
+
+	local questID = slotQuests[SlotKey(bagID, slot)];
+	if not questID then
+		return;
+	end
+	OpenQuest({ questID = questID, bagID = bagID, slot = slot });
 end
 
-if hooksecurefunc and type(PromptedBindingFooterMixin) == "table" and type(PromptedBindingFooterMixin.AddPromptedBinding) == "function" then
-	pcall(hooksecurefunc, PromptedBindingFooterMixin, "AddPromptedBinding", function()
-		TryAddGamepadEntry();
-	end);
-end
+local function CheckGamepadYPopup()
+	if not (db and db.gamepadMenuEntry) then
+		return;
+	end
+	if not (Menu and Menu.GetOpenMenuTags and SmartNavigation and SmartNavigation.GetCurrentButton) then
+		return;
+	end
+	if not (InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled()) then
+		return;
+	end
 
-local function RemoveGamepadEntry()
-	pcall(function()
-		local binding = FindMoreActionsBinding();
-		if not binding then
+	local okBags, bagsShown = pcall(function()
+		return ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsShown();
+	end);
+	if not okBags or not bagsShown then
+		return;
+	end
+	if InCombatLockdown and InCombatLockdown() then
+		return;
+	end
+
+	local ok, tags = pcall(Menu.GetOpenMenuTags);
+	if not ok then
+		return;
+	end
+	if type(tags) ~= "table" then
+		yPopupHandled = false;
+		return;
+	end
+
+	local popupOpen = false;
+	for index = 1, #tags do
+		local tag = UsableString(tags[index]);
+		if not tag then
 			return;
 		end
-		local entries = binding.footerBinding.moreActionsMenuEntries;
-		for index = #entries, 1, -1 do
-			local entry = entries[index];
-			if type(entry) == "table" and entry.label == ENTRY_LABEL then
-				table.remove(entries, index);
-			end
+		if tag == "MORE_CONTEXT_ACTIONS" then
+			popupOpen = true;
 		end
-	end);
+	end
+
+	if not popupOpen then
+		yPopupHandled = false;
+		return;
+	end
+	if yPopupHandled then
+		return;
+	end
+	yPopupHandled = true;
+	pcall(OpenQuestForCurrentButtonItem);
 end
 
-local function EnsureGamepadEntry()
-	pcall(function()
-		local binding = FindMoreActionsBinding();
-		if binding and not HasGamepadEntry(binding) then
-			AddGamepadEntry(binding);
-		end
-	end);
+local function StartGamepadTicker()
+	if gamepadTicker or not (C_Timer and C_Timer.NewTicker) then
+		return;
+	end
+	local ok, ticker = pcall(C_Timer.NewTicker, 0.2, CheckGamepadYPopup);
+	if ok and ticker then
+		gamepadTicker = ticker;
+	end
 end
 
 local MODIFIED_CLICK_ACTIONS = { "CHATLINK", "DRESSUP", "EXPANDITEM", "SPLITSTACK" };
@@ -503,7 +472,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 			end
 			db = ItemSourceDB;
 			ScheduleRebuild();
-			pcall(TryAddGamepadEntry);
+			pcall(StartGamepadTicker);
 		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		if pendingEntry then
@@ -518,8 +487,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 	elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" or event == "QUEST_LOG_UPDATE" or event == "GET_ITEM_INFO_RECEIVED" then
 		if db then
 			ScheduleRebuild();
-			if event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" then
-				pcall(TryAddGamepadEntry);
+			if event == "PLAYER_ENTERING_WORLD" then
+				pcall(StartGamepadTicker);
 			end
 		end
 	end
@@ -554,22 +523,17 @@ SlashCmdList.ITEMSOURCE = function(msg)
 		end
 	elseif cmd == "gamemenu" then
 		db.gamepadMenuEntry = not db.gamepadMenuEntry;
-		print(MSG_PREFIX, "\"Open Quest\" in the gamepad Y menu:", db.gamepadMenuEntry and "ON" or "OFF");
-		if db.gamepadMenuEntry then
-			EnsureGamepadEntry();
-		else
-			RemoveGamepadEntry();
-		end
+		print(MSG_PREFIX, "Open the quest directly when Y is pressed on a focused item:", db.gamepadMenuEntry and "ON" or "OFF");
 	else
 		local trigger = db.modifier == "OFF" and "no keyboard trigger" or (db.modifier .. "+Right Click");
 		local detailsState = db.openDetailsPage and "ON" or "OFF";
 		print(MSG_PREFIX, "\"Open Quest\" appears on quest items in your bags:");
-		print(MSG_PREFIX, "- Gamepad: focus the item, press Y (More Actions).");
+		print(MSG_PREFIX, "- Gamepad: focus the item and press Y; the quest opens directly (the More Actions popup opens as usual, B closes it).");
 		print(MSG_PREFIX, "- Keyboard + mouse:", trigger, "on the item; with the gamepad UI on it opens the quest directly.");
 		print(MSG_PREFIX, "It selects the quest and opens the quest journal on its zone; quests not in the log open their offer.");
 		print(MSG_PREFIX, "In combat the open is queued until you leave combat.");
 		print(MSG_PREFIX, "/itemsource details  - toggle opening the quest's details page (currently " .. detailsState .. ")");
 		print(MSG_PREFIX, "/itemsource modifier <alt|ctrl|shift|off>  - choose the keyboard trigger (currently " .. db.modifier .. ")");
-		print(MSG_PREFIX, "/itemsource gamemenu  - toggle the Y menu entry (currently " .. (db.gamepadMenuEntry and "ON" or "OFF") .. ")");
+		print(MSG_PREFIX, "/itemsource gamemenu  - toggle the gamepad Y direct open (currently " .. (db.gamepadMenuEntry and "ON" or "OFF") .. ")");
 	end
 end

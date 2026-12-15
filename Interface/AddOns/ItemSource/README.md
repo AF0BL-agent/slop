@@ -1,14 +1,14 @@
 # ItemSource
 
-World of Warcraft: **Forever** addon (Interface 16001). Adds an **"Open Quest"** entry to quest
-items in your bags. Selecting it opens the quest journal at that quest.
+World of Warcraft: **Forever** addon (Interface 16001). Opens a quest item's quest in the quest
+journal. On keyboard and mouse, quest items in your bags also get an **"Open Quest"** entry.
 
 ## How you reach the entry
 
-| Input | Where the entry appears |
+| Input | How the quest opens |
 |---|---|
-| Gamepad (Gamepad UI enabled) | With the controller UI active, focus the item and press **Y** (*More Actions*): **Open Quest** appears as the popup's last entry, only on quest items. **Alt + right-click** the item (a keyboard and mouse is needed) still opens the quest directly, no popup. |
-| Keyboard + mouse | Hold **Alt** and **right-click** a bag item — a small menu with the item's name and "Open Quest" opens at the cursor. With the **gamepad UI enabled** there is no popup (the gamepad UI anchors popups to the focused region, so a cursor-anchored menu lands off-screen): the quest opens directly.
+| Gamepad (Gamepad UI enabled) | Focus the bag item and press **Y**: the quest opens directly; Blizzard's More Actions popup opens as usual and can be closed with **B**. |
+| Keyboard + mouse | Hold **Alt** and **right-click** a bag item — a small menu with the item's name and "Open Quest" opens at the cursor. With the **gamepad UI enabled** there is no popup (the gamepad UI anchors popups to the focused region, so a cursor-anchored menu lands off-screen): the quest opens directly. |
 
 Why Alt+Right-click and not a plain right-click: in Forever's default bags an unmodified
 right-click *uses, equips or sells* the item and the client has no per-item context menu to
@@ -19,13 +19,14 @@ default; `/itemsource modifier` can switch to Ctrl or Shift, or `off`.
 
 ## What "Open Quest" does
 
-- Quest in the log: the quest is selected (`C_QuestLog.SetSelectedQuest`) and the client opens
-  the map/journal window on the quest's zone (`GetQuestUiMapID`, falling back to the player's
-  zone). The quest is visible and selected in the journal; the details page is one click away.
-- `/itemsource details` switches to Blizzard's direct opener
-  (`QuestMapFrame_OpenToQuestDetails`), which opens the journal with the quest's details page
-  shown. While that page is open, quest-pin refreshes on the map can run tainted and get blocked
-  in combat ("Interface action failed because of an AddOn"), so it is off by default.
+- Quest in the log: the quest is selected (`C_QuestLog.SetSelectedQuest`) and the client opens the
+  map/journal window on the quest. By default it opens straight onto the quest's **details page**
+  (Blizzard's direct opener, `QuestMapFrame_OpenToQuestDetails`); with the details page turned off
+  it opens on the quest's zone (`GetQuestUiMapID`, falling back to the player's zone), with the
+  quest visible and selected in the journal.
+- `/itemsource details` turns the details page off. While that page is open, quest-pin refreshes
+  on the map can run tainted and get blocked in combat ("Interface action failed because of an
+  AddOn"), which is why it can be switched off.
 - The item starts a quest that is not in the log yet: the quest offer dialog is shown instead
   (refused while a merchant window is open, and re-checked at pick time so nothing is ever sold).
 - In combat every open is queued and runs on `PLAYER_REGEN_ENABLED` ("In combat - opening
@@ -52,22 +53,25 @@ pass `issecretvalue` guards before use.
 ## Commands
 
 - `/itemsource` — show status and help.
-- `/itemsource details` — toggle the details-page mode.
+- `/itemsource details` — toggle opening the quest's details page (on by default).
 - `/itemsource modifier <alt|ctrl|shift|off>` — choose the keyboard trigger.
-- `/itemsource gamemenu` — toggle the Y popup entry (on by default).
+- `/itemsource gamemenu` — toggle the gamepad Y direct open (on by default).
 
 ## Gamepad notes
 
-With gamepad mode on, the bag item's **Y** (*More Actions*) popup is built by the client from its own entry
-list (the `moreActionsMenuEntries` of the More Actions prompted binding on the combined bags frame's
-footer), and ItemSource appends its "Open Quest" entry to the end of that list once per session. The
-previous 1.2 approach instead used `Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", ...)` to write the entry
-from addon code while the popup was being built, and that popup then lost controller navigation
-("Interface action failed because of an AddOn"), which is why 1.3 dropped it; entries created by the
-client's own generator from the list do not have that problem. The entry is registered on
-`PLAYER_ENTERING_WORLD`, on `BAG_UPDATE_DELAYED` events after login, when the client's gamepad footer setup
-wires the More Actions binding into the combined bags footer, and when `/itemsource gamemenu` is switched
-on; it is removed again by `/itemsource gamemenu` with it off. Not yet verified in game.
+The addon does not write anything into the bag item's **Y** (*More Actions*) popup; the popup stays
+exactly as Blizzard builds it. Two ways of adding an "Open Quest" entry to that popup were both
+tried — `Menu.ModifyMenu("MORE_CONTEXT_ACTIONS", ...)` in 1.2, and appending to the More Actions
+prompted binding's `moreActionsMenuEntries` list in 1.3/1.4 — and both made the popup lose
+controller navigation on Forever ("Interface action failed because of an AddOn"), so 1.5 dropped
+the entry.
+
+Instead, pressing **Y** on a quest item opens the quest through a timer (every 0.2s) that watches
+for the More Actions popup being open (`Menu.GetOpenMenuTags`) while the controller cursor is still
+on the focused bag item (`SmartNavigation:GetCurrentButton`); the first tick that sees both opens
+the quest for that bag slot. Nothing is ever written into Blizzard's popup, so its controller
+navigation stays untouched. Pressing Y on a plain item does nothing. The watcher runs only when
+the gamepad UI is enabled and `/itemsource gamemenu` is on (on by default). Not yet verified in game.
 
 ## Install
 
