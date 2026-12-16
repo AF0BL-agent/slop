@@ -7,6 +7,7 @@ enabled check fails:
 
 - no food buff (Well Fed)
 - a missing class self buff (per-class spell id sets; for paladins any Blessing and any aura counts, Righteous Fury is checked only with the tank role in a group)
+- no Shadow Protection (priests only, own checkbox, ticked by default)
 - no active aspect (hunters)
 - no active tracking buff (hunters, miners, herbalists)
 - no poison on an equipped weapon (rogues, level 20+)

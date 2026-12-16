@@ -68,6 +68,11 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 324, 325, 905, 945, 8134, 10431, 10432, 25469, 25472 },
           names = { "Lightning Shield" } },
     },
+    HUNTER = {
+        { label = "Trueshot Aura",
+          ids   = { 1299346, 1299348, 19506, 20905, 20906 },
+          names = { "Trueshot Aura" } },
+    },
 }
 
 local ASPECT_FAMILY = {
@@ -77,6 +82,11 @@ local ASPECT_FAMILY = {
               "Aspect of the Cheetah", "Aspect of the Pack",
               "Aspect of the Beast", "Aspect of the Wild",
               "Aspect of the Viper", "Aspect of the Falcon" },
+}
+
+local SHADOW_PROTECTION_FAMILY = {
+    ids   = { 976, 10957, 10958, 27683 },
+    names = { "Shadow Protection", "Prayer of Shadow Protection" },
 }
 
 local TRACKING_FAMILY = {
@@ -629,6 +639,15 @@ CATEGORIES = {
                 end
             end
             return #missing > 0 and table.concat(missing, "/") or nil
+        end,
+    },
+    {
+        id = "shadowprotection",
+        label = "Shadow Protection (Priest only)",
+        classes = { "PRIEST" },
+        check = function(_, state)
+            if not FamilyIsKnown(SHADOW_PROTECTION_FAMILY) then return nil end
+            return MissingFamily(SHADOW_PROTECTION_FAMILY, state) and "shadow protection" or nil
         end,
     },
     {
