@@ -13,7 +13,7 @@ An older saved choice `mode = "turns"` is moved to the auto-running checkbox.
 
 While auto running (and not in combat) and/or while shooting (also in combat) the addon applies `GamePadTankTurnSpeed` at the steering speed, plus `GamePadRunThreshold = 0` while auto running when the run-speed option is on. Each previous value is stashed in `ControllerFoiblesDB` before the first write and restored as soon as it is no longer needed: when auto run ends or combat starts for the auto-run option, and when shooting stops for the shooting option. Restores the game refuses are retried on the next tick. The tick loop re-syncs every 0.1 seconds, so option changes take effect within 0.1 seconds.
 
-Auto run is detected with `IsAutoRepeat("AUTO_RUN")` (steering engages on the next tick); on clients where that is unreadable the addon falls back to "moving with the left stick released". Shooting is detected with `IsCurrentSpell` on Shoot (5019) and Auto Shot (75). `GetUnitSpeed`, stick axes and spell state are guarded against secret values.
+Auto run is detected with `IsAutoRepeat("AUTO_RUN")` (steering engages on the next tick); on clients where that is unreadable the addon falls back to "moving with the left stick released". Shooting is detected from the client's `PLAYER_SWING` event: every ranged swing (wand or Auto Shot) keeps the turn override active until the next expected shot plus 0.3 seconds. `GetUnitSpeed`, stick axes and swing data are guarded against secret values.
 
 ## Install
 

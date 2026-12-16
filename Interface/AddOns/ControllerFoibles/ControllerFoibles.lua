@@ -10,7 +10,8 @@ local TICK_SECONDS = 0.1
 local ENTER_TICKS = 3
 local EXIT_TICKS = 3
 local DEADZONE = 0.25
-local SHOOTING_SPELLS = { 5019, 75 }
+local RANGED_SWING_TYPE = 2
+local SHOOTING_HOLD_SECONDS = 0.3
 local AUTO_RUN_LABEL = "Autorun nostrafe"
 local SHOOTING_LABEL = "Shoot nostrafe"
 local RUN_LABEL = "Full speed turning"
@@ -22,6 +23,7 @@ local SPEED_DESCRIPTION = "Turn rate used to steer while auto running or shootin
 
 local db
 local active, shooting = false, false
+local shootingUntil = 0
 local enterT, exitT = 0, 0
 local appliedCVars = {}
 
@@ -50,17 +52,6 @@ local function TankTurnValue()
         return DEFAULT_TANK_VALUE
     end
     return tostring(speed)
-end
-
-local function IsShooting()
-    if not db.turnWhileShooting then return false end
-    for _, spellID in ipairs(SHOOTING_SPELLS) do
-        local called, current = pcall(IsCurrentSpell, spellID)
-        if called and not (issecretvalue and issecretvalue(current)) and current == true then
-            return true
-        end
-    end
-    return false
 end
 
 local function SyncCVars()
@@ -121,7 +112,7 @@ end
 
 local function OnTick()
     if not db then return end
-    shooting = IsShooting()
+    shooting = db.turnWhileShooting == true and GetTime() < shootingUntil
     if UnitAffectingCombat("player") or not db.turnWhileAutoRun then
         enterT, exitT = 0, 0
         active = false
@@ -210,7 +201,8 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("PLAYER_REGEN_DISABLED")
-f:SetScript("OnEvent", function(_, event, arg1)
+f:RegisterEvent("PLAYER_SWING")
+f:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         db = ControllerFoiblesDB or {}
         ControllerFoiblesDB = db
@@ -223,5 +215,10 @@ f:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_REGEN_DISABLED" then
         enterT, exitT = 0, 0
         active = false
+    elseif event == "PLAYER_SWING" then
+        local secret = issecretvalue and (issecretvalue(arg1) or issecretvalue(arg2))
+        if not secret and type(arg1) == "number" and arg2 == RANGED_SWING_TYPE then
+            shootingUntil = GetTime() + arg1 + SHOOTING_HOLD_SECONDS
+        end
     end
 end)
