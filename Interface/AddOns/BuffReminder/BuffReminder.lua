@@ -635,7 +635,7 @@ CATEGORIES = {
     },
     {
         id = "weaponconsumables",
-        label = "Weapon stones, oils and imbues in bags",
+        label = "Weapon stones, oils and imbues",
         needsWeaponEnchant = true,
         needsWeaponDetails = true,
         needsBagScan = true,
@@ -659,7 +659,7 @@ CATEGORIES = {
     },
     {
         id = "scrolls",
-        label = "Scrolls in bags",
+        label = "Scrolls",
         needsBagScan = true,
         check = function(_, state)
             return BaggedNames(state, scrollFamilyByItemName, function(scrollFamily)
@@ -670,7 +670,7 @@ CATEGORIES = {
     },
     {
         id = "elixirsflasks",
-        label = "Elixirs and flasks in bags",
+        label = "Elixirs and flasks",
         needsBagScan = true,
         check = function(_, state)
             local flaskActive = false
