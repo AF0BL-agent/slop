@@ -553,16 +553,23 @@ local function RegisterSettings()
             pcall(Settings.CreateSlider, category, intervalSetting, sliderOptions, "Minimum minutes between reminders")
         end
     end
-    for _, reminderCategory in ipairs(CATEGORIES) do
-        if ClassApplicable(reminderCategory) then
-            local created, categorySetting = pcall(Settings.RegisterAddOnSetting, category,
-                ADDON_NAME .. ".categories." .. reminderCategory.id, reminderCategory.id,
-                BuffReminderDB.categories, type(true), reminderCategory.label, true)
-            if created and categorySetting then
-                pcall(Settings.CreateCheckbox, category, categorySetting)
+    local function RegisterGroup(needsBagScan, header)
+        if Settings.RegisterInitializer and CreateSettingsListSectionHeaderInitializer then
+            pcall(Settings.RegisterInitializer, category, CreateSettingsListSectionHeaderInitializer(header))
+        end
+        for _, reminderCategory in ipairs(CATEGORIES) do
+            if ClassApplicable(reminderCategory) and (reminderCategory.needsBagScan == true) == needsBagScan then
+                local created, categorySetting = pcall(Settings.RegisterAddOnSetting, category,
+                    ADDON_NAME .. ".categories." .. reminderCategory.id, reminderCategory.id,
+                    BuffReminderDB.categories, type(true), reminderCategory.label, true)
+                if created and categorySetting then
+                    pcall(Settings.CreateCheckbox, category, categorySetting)
+                end
             end
         end
     end
+    RegisterGroup(false, "Self Buffs")
+    RegisterGroup(true, "Inventory")
     pcall(Settings.RegisterAddOnCategory, category)
 end
 
@@ -628,7 +635,7 @@ CATEGORIES = {
     },
     {
         id = "weaponconsumables",
-        label = "Weapon stones, oils and imbues in bags",
+        label = "Weapon stones, oils and imbues",
         needsWeaponEnchant = true,
         needsWeaponDetails = true,
         needsBagScan = true,
@@ -652,7 +659,7 @@ CATEGORIES = {
     },
     {
         id = "scrolls",
-        label = "Scrolls in bags",
+        label = "Scrolls",
         needsBagScan = true,
         check = function(_, state)
             return BaggedNames(state, scrollFamilyByItemName, function(scrollFamily)
@@ -663,7 +670,7 @@ CATEGORIES = {
     },
     {
         id = "elixirsflasks",
-        label = "Elixirs and flasks in bags",
+        label = "Elixirs and flasks",
         needsBagScan = true,
         check = function(_, state)
             local flaskActive = false

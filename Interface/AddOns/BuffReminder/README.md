@@ -17,6 +17,7 @@ enabled check fails:
 - elixirs or flasks unused in your bags. Forever allows one elixir per stat plus one flask: an elixir is suggested unless every stat it gives is already covered by an active elixir of equal or higher item level or by the class buff for that stat (Arcane Intellect, Divine Spirit); Power Word: Fortitude does not cover health elixirs; Mark of the Wild covers no elixir; a flask is suggested unless a flask is already active
 
 Options > Add-ons > BuffReminder holds the reminder interval and one checkbox per
-check; checks for other classes are not listed. Settings persist in SavedVariables.
+check; checks for other classes are not listed. The checkboxes are grouped under
+the headers Self Buffs and Inventory. Settings persist in SavedVariables.
 
 `/buffs` status, `/buffs detail` per category, `/buffs options` settings.
