@@ -2,10 +2,10 @@
 
 Changes what the controller's left stick does in two situations. Options > AddOns > ControllerFoibles exposes:
 
-- Checkbox "Left stick turns instead of strafing while auto running" (off by default) — off keeps the stock behavior: any left stick input breaks auto run. On: while auto running, left stick left/right steers the character like the arrow keys and auto run keeps going; a firm backward push still stops auto run. The stick's forward push is movement input to the engine and still ends auto run.
-- Checkbox "Left stick turns instead of strafing while shooting" (off by default) — off keeps the stock behavior: left stick left/right strafes, which stops wand shooting and Auto Shot. On: while Shoot or Auto Shot is active, left stick left/right turns the character instead, so shooting keeps going when the target moves behind you.
-- Checkbox "run speed while steering" — while auto running, sets `GamePadRunThreshold` to `0` so partial stick tilt never drops steering to walking speed. On by default.
-- Slider "steering speed" — the turn rate used while either turn option is active (`GamePadTankTurnSpeed`, default 1).
+- Checkbox "Autorun nostrafe" (off by default) — Left stick turns instead of strafes while auto running. Off keeps the stock behavior: any left stick input breaks auto run. On: while auto running, left stick left/right steers the character like the arrow keys and auto run keeps going; a firm backward push still stops auto run. The stick's forward push is movement input to the engine and still ends auto run.
+- Checkbox "Shoot nostrafe" (off by default) — Left stick turns instead of strafes while shooting. Off keeps the stock behavior: left stick left/right strafes, which stops wand shooting and Auto Shot. On: while Shoot or Auto Shot is active, left stick left/right turns the character instead, so shooting keeps going when the target moves behind you.
+- Checkbox "Full speed turning" — while auto running, sets `GamePadRunThreshold` to `0` so partial stick tilt never drops steering to walking speed. On by default.
+- Slider "Turning speed" — the turn rate used while either turn option is active (`GamePadTankTurnSpeed`, default 1).
 
 An older saved choice `mode = "turns"` is moved to the auto-running checkbox.
 

@@ -11,13 +11,13 @@ local ENTER_TICKS = 3
 local EXIT_TICKS = 3
 local DEADZONE = 0.25
 local SHOOTING_SPELLS = { 5019, 75 }
-local AUTO_RUN_LABEL = "Left stick turns instead of strafing while auto running"
-local SHOOTING_LABEL = "Left stick turns instead of strafing while shooting"
-local RUN_LABEL = "run speed while steering"
-local SPEED_LABEL = "steering speed"
-local AUTO_RUN_DESCRIPTION = "Checked: left stick left/right steers like the arrow keys while auto running, so auto run keeps going; a firm backward push still stops, a firm forward push still ends auto run. Unchecked: stock behavior, any left stick input breaks auto run."
-local SHOOTING_DESCRIPTION = "Checked: left stick left/right turns the character while wand shooting or Auto Shot is active, so shooting keeps going when the target moves behind you. Unchecked: stock behavior, left/right strafes and stops shooting."
-local RUN_DESCRIPTION = "Never drop to walking speed while steering. Off leaves the stock run and walk threshold."
+local AUTO_RUN_LABEL = "Autorun nostrafe"
+local SHOOTING_LABEL = "Shoot nostrafe"
+local RUN_LABEL = "Full speed turning"
+local SPEED_LABEL = "Turning speed"
+local AUTO_RUN_DESCRIPTION = "Left stick turns instead of strafes while auto running"
+local SHOOTING_DESCRIPTION = "Left stick turns instead of strafes while shooting"
+local RUN_DESCRIPTION = "Prevent walk speed while turning with partial stick input"
 local SPEED_DESCRIPTION = "Turn rate used to steer while auto running or shooting."
 
 local db
