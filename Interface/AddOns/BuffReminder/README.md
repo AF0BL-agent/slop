@@ -6,7 +6,7 @@ Sends one chat message per reminder interval (default fifteen minutes) when an
 enabled check fails:
 
 - no food buff (Well Fed)
-- a missing class self buff (per-class spell id sets)
+- a missing class self buff (per-class spell id sets; for paladins any Blessing and any aura counts, Righteous Fury is checked only with the tank role in a group)
 - no active aspect (hunters)
 - no active tracking buff (hunters, miners, herbalists)
 - no poison on an equipped weapon (rogues, level 20+)

@@ -28,8 +28,8 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 1459, 1460, 1461, 10156, 10157, 23028 },
           names = { "Arcane Intellect", "Arcane Brilliance" } },
         { label = "armor",
-          ids   = { 168, 7300, 7301, 7302, 7320, 10219, 10220 },
-          names = { "Frost Armor", "Ice Armor" } },
+          ids   = { 168, 7300, 7301, 7302, 7320, 10219, 10220, 6117, 22782, 22783 },
+          names = { "Frost Armor", "Ice Armor", "Mage Armor" } },
     },
     PRIEST = {
         { label = "fort",
@@ -41,6 +41,22 @@ local CLASS_BUFF_FAMILIES = {
         { label = "spirit",
           ids   = { 14752, 14818, 14819, 27681, 32999 },
           names = { "Divine Spirit", "Prayer of Spirit" } },
+    },
+    PALADIN = {
+        { label = "blessing",
+          ids   = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 19742, 19850, 19852, 19853, 19854, 25290,
+                    20217, 25898, 25782, 25916, 25894, 25918, 1044, 1022, 10278, 20729 },
+          names = { "Blessing of Might", "Blessing of Wisdom", "Blessing of Kings",
+                    "Greater Blessing of Might", "Greater Blessing of Wisdom", "Greater Blessing of Kings",
+                    "Blessing of Freedom", "Blessing of Protection", "Blessing of Sacrifice" } },
+        { label = "aura",
+          ids   = { 465, 8258, 10290, 643, 10291, 10292, 10293, 7294, 8990, 10298, 10299, 10300, 10301, 19746,
+                    19891, 19899, 19900, 19888, 19897, 19898, 19876, 19895, 19896, 20218 },
+          names = { "Devotion Aura", "Retribution Aura", "Concentration Aura",
+                    "Fire Resistance Aura", "Frost Resistance Aura", "Shadow Resistance Aura", "Sanctity Aura" } },
+        { label = "Righteous Fury", role = "TANK",
+          ids   = { 25780, 407627 },
+          names = { "Righteous Fury" } },
     },
     WARLOCK = {
         { label = "Demon Skin/Demon Armor",
@@ -55,10 +71,12 @@ local CLASS_BUFF_FAMILIES = {
 }
 
 local ASPECT_FAMILY = {
-    ids   = { 13165, 14318, 14319, 14320, 14321, 14322, 25296, 13163, 5118, 13159, 13161 },
+    ids   = { 13165, 14318, 14319, 14320, 14321, 14322, 25296, 13163, 5118, 13159, 13161,
+              415423, 469145, 1299445, 1299446, 1299447 },
     names = { "Aspect of the Hawk", "Aspect of the Monkey",
               "Aspect of the Cheetah", "Aspect of the Pack",
-              "Aspect of the Beast", "Aspect of the Wild" },
+              "Aspect of the Beast", "Aspect of the Wild",
+              "Aspect of the Viper", "Aspect of the Falcon" },
 }
 
 local TRACKING_FAMILY = {
@@ -332,6 +350,16 @@ local function FamilyIsKnown(family)
     return not checkedAny
 end
 
+local function FamilyRoleActive(family)
+    if not family.role then return true end
+    if not UnitGroupRolesAssigned then return false end
+    local readable, matches = pcall(function()
+        local role = UnitGroupRolesAssigned("player")
+        return not (issecretvalue and issecretvalue(role) or false) and role == family.role
+    end)
+    return readable and matches == true
+end
+
 local function GetWeaponEnchantState()
     if not GetWeaponEnchantInfo then return nil end
     local readable, mainHandEnchanted, _, _, _, offHandEnchanted = pcall(GetWeaponEnchantInfo)
@@ -595,7 +623,8 @@ CATEGORIES = {
         check = function(_, state)
             local missing = {}
             for _, family in ipairs(classFamilies) do
-                if FamilyIsKnown(family) and not FamilyMatch(family, state.auraIds, state.auraNames) then
+                if FamilyIsKnown(family) and FamilyRoleActive(family)
+                        and not FamilyMatch(family, state.auraIds, state.auraNames) then
                     table.insert(missing, family.label)
                 end
             end
