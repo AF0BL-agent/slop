@@ -130,12 +130,12 @@ local WEAPON_CONSUMABLE_FAMILIES = {
 
 local SCROLL_RANK_SUFFIXES = { "", " II", " III", " IV" }
 local SCROLL_FAMILIES = {
-    { buffName = "Scroll of Protection" },
-    { buffName = "Scroll of Spirit", overrideNames = { "Divine Spirit", "Prayer of Spirit" } },
-    { buffName = "Scroll of Agility" },
-    { buffName = "Scroll of Intellect", overrideNames = { "Arcane Intellect", "Arcane Brilliance" } },
-    { buffName = "Scroll of Stamina", overrideNames = { "Power Word: Fortitude", "Prayer of Fortitude" } },
-    { buffName = "Scroll of Strength" },
+    { buffName = "Scroll of Protection", auraName = "Armor" },
+    { buffName = "Scroll of Spirit", auraName = "Spirit", overrideNames = { "Divine Spirit", "Prayer of Spirit" } },
+    { buffName = "Scroll of Agility", auraName = "Agility" },
+    { buffName = "Scroll of Intellect", auraName = "Intellect", overrideNames = { "Arcane Intellect", "Arcane Brilliance" } },
+    { buffName = "Scroll of Stamina", auraName = "Stamina", overrideNames = { "Power Word: Fortitude", "Prayer of Fortitude" } },
+    { buffName = "Scroll of Strength", auraName = "Strength" },
 }
 
 local ELIXIRS = {
@@ -228,11 +228,9 @@ for _, weaponFamily in ipairs(WEAPON_CONSUMABLE_FAMILIES) do
     end
 end
 for _, scrollFamily in ipairs(SCROLL_FAMILIES) do
-    scrollFamily.auraNames = {}
+    scrollFamily.auraNames = { scrollFamily.auraName }
     for _, rankSuffix in ipairs(SCROLL_RANK_SUFFIXES) do
-        local rankName = scrollFamily.buffName .. rankSuffix
-        TrackItem(rankName, scrollFamilyByItemName, scrollFamily)
-        table.insert(scrollFamily.auraNames, rankName)
+        TrackItem(scrollFamily.buffName .. rankSuffix, scrollFamilyByItemName, scrollFamily)
     end
 end
 for _, elixir in ipairs(ELIXIRS) do
