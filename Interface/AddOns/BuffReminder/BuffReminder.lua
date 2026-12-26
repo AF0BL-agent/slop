@@ -28,8 +28,8 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 1459, 1460, 1461, 10156, 10157, 23028 },
           names = { "Arcane Intellect", "Arcane Brilliance" } },
         { label = "armor",
-          ids   = { 168, 7300, 7301, 7302, 7320, 10219, 10220 },
-          names = { "Frost Armor", "Ice Armor" } },
+          ids   = { 168, 7300, 7301, 7302, 7320, 10219, 10220, 6117, 22782, 22783 },
+          names = { "Frost Armor", "Ice Armor", "Mage Armor" } },
     },
     PRIEST = {
         { label = "fort",
@@ -42,6 +42,22 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 14752, 14818, 14819, 27681, 32999 },
           names = { "Divine Spirit", "Prayer of Spirit" } },
     },
+    PALADIN = {
+        { label = "blessing",
+          ids   = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 19742, 19850, 19852, 19853, 19854, 25290,
+                    20217, 25898, 25782, 25916, 25894, 25918, 1044, 1022, 10278, 20729 },
+          names = { "Blessing of Might", "Blessing of Wisdom", "Blessing of Kings",
+                    "Greater Blessing of Might", "Greater Blessing of Wisdom", "Greater Blessing of Kings",
+                    "Blessing of Freedom", "Blessing of Protection", "Blessing of Sacrifice" } },
+        { label = "aura",
+          ids   = { 465, 8258, 10290, 643, 10291, 10292, 10293, 7294, 8990, 10298, 10299, 10300, 10301, 19746,
+                    19891, 19899, 19900, 19888, 19897, 19898, 19876, 19895, 19896, 20218 },
+          names = { "Devotion Aura", "Retribution Aura", "Concentration Aura",
+                    "Fire Resistance Aura", "Frost Resistance Aura", "Shadow Resistance Aura", "Sanctity Aura" } },
+        { label = "Righteous Fury", role = "TANK",
+          ids   = { 25780, 407627 },
+          names = { "Righteous Fury" } },
+    },
     WARLOCK = {
         { label = "Demon Skin/Demon Armor",
           ids   = { 687, 696, 706, 707, 1086, 11733, 11734, 11735, 27260 },
@@ -52,13 +68,25 @@ local CLASS_BUFF_FAMILIES = {
           ids   = { 324, 325, 905, 945, 8134, 10431, 10432, 25469, 25472 },
           names = { "Lightning Shield" } },
     },
+    HUNTER = {
+        { label = "Trueshot Aura",
+          ids   = { 1299346, 1299348, 19506, 20905, 20906 },
+          names = { "Trueshot Aura" } },
+    },
 }
 
 local ASPECT_FAMILY = {
-    ids   = { 13165, 14318, 14319, 14320, 14321, 14322, 25296, 13163, 5118, 13159, 13161 },
+    ids   = { 13165, 14318, 14319, 14320, 14321, 14322, 25296, 13163, 5118, 13159, 13161,
+              415423, 469145, 1299445, 1299446, 1299447 },
     names = { "Aspect of the Hawk", "Aspect of the Monkey",
               "Aspect of the Cheetah", "Aspect of the Pack",
-              "Aspect of the Beast", "Aspect of the Wild" },
+              "Aspect of the Beast", "Aspect of the Wild",
+              "Aspect of the Viper", "Aspect of the Falcon" },
+}
+
+local SHADOW_PROTECTION_FAMILY = {
+    ids   = { 976, 10957, 10958, 27683 },
+    names = { "Shadow Protection", "Prayer of Shadow Protection" },
 }
 
 local TRACKING_FAMILY = {
@@ -102,29 +130,32 @@ local WEAPON_CONSUMABLE_FAMILIES = {
 
 local SCROLL_RANK_SUFFIXES = { "", " II", " III", " IV" }
 local SCROLL_FAMILIES = {
-    { buffName = "Scroll of Protection" },
-    { buffName = "Scroll of Spirit", overrideNames = { "Divine Spirit", "Prayer of Spirit" } },
-    { buffName = "Scroll of Agility" },
-    { buffName = "Scroll of Intellect", overrideNames = { "Arcane Intellect", "Arcane Brilliance" } },
-    { buffName = "Scroll of Stamina", overrideNames = { "Power Word: Fortitude", "Prayer of Fortitude" } },
-    { buffName = "Scroll of Strength" },
+    { buffName = "Scroll of Protection", buffIds = { 8091, 8094, 8095, 12175 } },
+    { buffName = "Scroll of Spirit", buffIds = { 8112, 8113, 8114, 12177 }, auraName = "Spirit",
+      overrideNames = { "Divine Spirit", "Prayer of Spirit" } },
+    { buffName = "Scroll of Agility", buffIds = { 8115, 8116, 8117, 12174 } },
+    { buffName = "Scroll of Intellect", buffIds = { 8096, 8097, 8098, 12176 }, auraName = "Intellect",
+      overrideNames = { "Arcane Intellect", "Arcane Brilliance" } },
+    { buffName = "Scroll of Stamina", buffIds = { 8099, 8100, 8101, 12178 }, auraName = "Stamina",
+      overrideNames = { "Power Word: Fortitude", "Prayer of Fortitude" } },
+    { buffName = "Scroll of Strength", buffIds = { 8118, 8119, 8120, 12179 } },
 }
 
 local ELIXIRS = {
-    { name = "Elixir of Minor Agility", stats = { "agility" }, itemLevel = 12 },
-    { name = "Elixir of Lesser Agility", stats = { "agility" }, itemLevel = 28 },
-    { name = "Elixir of Agility", stats = { "agility" }, itemLevel = 37 },
-    { name = "Elixir of Greater Agility", stats = { "agility" }, itemLevel = 48 },
+    { name = "Elixir of Minor Agility", stats = { "agility" }, itemLevel = 12, buffId = 2374, buffName = "Lesser Agility" },
+    { name = "Elixir of Lesser Agility", stats = { "agility" }, itemLevel = 28, buffId = 3160 },
+    { name = "Elixir of Agility", stats = { "agility" }, itemLevel = 37, buffId = 11328 },
+    { name = "Elixir of Greater Agility", stats = { "agility" }, itemLevel = 48, buffId = 11334, buffName = "Greater Agility" },
     { name = "Elixir of Cunning", stats = { "agility", "intellect" }, itemLevel = 55 },
     { name = "Elixir of the Mongoose", stats = { "agility", "crit" }, itemLevel = 56 },
-    { name = "Elixir of Minor Strength", stats = { "strength" }, itemLevel = 5 },
-    { name = "Elixir of Ogre Strength", stats = { "strength" }, itemLevel = 30 },
-    { name = "Elixir of Greater Strength", stats = { "strength" }, itemLevel = 48 },
+    { name = "Elixir of Minor Strength", stats = { "strength" }, itemLevel = 5, buffId = 2367, buffName = "Lesser Strength" },
+    { name = "Elixir of Ogre Strength", stats = { "strength" }, itemLevel = 30, buffId = 3164 },
+    { name = "Elixir of Greater Strength", stats = { "strength" }, itemLevel = 48, buffId = 11405, buffName = "Greater Strength" },
     { name = "Elixir of Brute Force", stats = { "strength", "stamina" }, itemLevel = 55 },
     { name = "Elixir of the Grizzly", stats = { "strength", "crit" }, itemLevel = 55 },
     { name = "Juju Power", stats = { "strength" }, itemLevel = 60 },
-    { name = "Distilled Firewater", stats = { "attackPower" }, itemLevel = 45 },
-    { name = "Winterfall Firewater", stats = { "attackPower" }, itemLevel = 50 },
+    { name = "Distilled Firewater", stats = { "attackPower" }, itemLevel = 45, buffId = 17038 },
+    { name = "Winterfall Firewater", stats = { "attackPower" }, itemLevel = 50, buffId = 17038 },
     { name = "Potion of Demon Slaying", stats = { "attackPower" }, itemLevel = 50 },
     { name = "Juju Might", stats = { "attackPower" }, itemLevel = 60 },
     { name = "Elixir of Minor Force", stats = { "physicalDamage" }, itemLevel = 5 },
@@ -132,43 +163,48 @@ local ELIXIRS = {
     { name = "Lesser Arcane Elixir", stats = { "spellPower" }, itemLevel = 25 },
     { name = "Arcane Elixir", stats = { "spellPower" }, itemLevel = 47 },
     { name = "Greater Arcane Elixir", stats = { "spellPower" }, itemLevel = 57 },
-    { name = "Elixir of Fire Power", stats = { "fire" }, itemLevel = 28 },
-    { name = "Elixir of Frost Power", stats = { "frost" }, itemLevel = 38 },
-    { name = "Elixir of Shadow Power", stats = { "shadow" }, itemLevel = 50 },
+    { name = "Elixir of Fire Power", stats = { "fire" }, itemLevel = 28, buffId = 7844, buffName = "Fire Power" },
+    { name = "Elixir of Frost Power", stats = { "frost" }, itemLevel = 38, buffId = 21920, buffName = "Frost Power" },
+    { name = "Elixir of Shadow Power", stats = { "shadow" }, itemLevel = 50, buffId = 11474, buffName = "Shadow Power" },
     { name = "Elixir of Nature Power", stats = { "nature" }, itemLevel = 55 },
+    { name = "Minor Cleric's Elixir", stats = { "healing" }, itemLevel = 5 },
+    { name = "Lesser Cleric's Elixir", stats = { "healing" }, itemLevel = 25 },
     { name = "Greater Cleric's Elixir", stats = { "healing" }, itemLevel = 55 },
-    { name = "Elixir of Wisdom", stats = { "intellect" }, itemLevel = 20 },
+    { name = "Elixir of Wisdom", stats = { "intellect" }, itemLevel = 20, buffId = 3166, buffName = "Lesser Intellect" },
     { name = "Elixir of Lesser Intellect", stats = { "intellect" }, itemLevel = 25 },
     { name = "Elixir of the Sages", stats = { "intellect", "spirit" }, itemLevel = 44 },
     { name = "Elixir of Intellect", stats = { "intellect" }, itemLevel = 45 },
-    { name = "Elixir of Greater Intellect", stats = { "intellect" }, itemLevel = 47 },
+    { name = "Elixir of Greater Intellect", stats = { "intellect" }, itemLevel = 47, buffId = 11396, buffName = "Greater Intellect" },
     { name = "Elixir of the Owl", stats = { "intellect", "crit" }, itemLevel = 55 },
     { name = "Elixir of Greater Spirit", stats = { "spirit" }, itemLevel = 55 },
     { name = "Elixir of Sages", stats = { "spirit", "crit" }, itemLevel = 55 },
     { name = "Elixir of the Whale", stats = { "spirit", "crit" }, itemLevel = 55 },
-    { name = "Elixir of Minor Fortitude", stats = { "health" }, itemLevel = 12 },
-    { name = "Elixir of Lesser Fortitude", stats = { "health" }, itemLevel = 35 },
+    { name = "Elixir of Minor Fortitude", stats = { "health" }, itemLevel = 12, buffId = 2378, buffName = "Health" },
+    { name = "Elixir of Lesser Fortitude", stats = { "health" }, itemLevel = 35, buffId = 3593, buffName = "Health II" },
     { name = "Elixir of Fortitude", stats = { "health" }, itemLevel = 45 },
     { name = "Elixir of Greater Fortitude", stats = { "health" }, itemLevel = 55 },
+    { name = "Minor Troll's Blood Elixir", stats = { "healthRegen" }, itemLevel = 8 },
+    { name = "Lesser Troll's Blood Elixir", stats = { "healthRegen" }, itemLevel = 25 },
     { name = "Elixir of the Phalanx", stats = { "health", "armor" }, itemLevel = 55 },
     { name = "Elixir of Minor Defense", stats = { "armor" }, itemLevel = 5 },
-    { name = "Elixir of Defense", stats = { "armor" }, itemLevel = 39 },
-    { name = "Elixir of Greater Defense", stats = { "armor" }, itemLevel = 53 },
+    { name = "Elixir of Defense", stats = { "armor" }, itemLevel = 39, buffId = 11349 },
+    { name = "Elixir of Greater Defense", stats = { "armor" }, itemLevel = 53, buffId = 11348, buffName = "Greater Armor" },
     { name = "Minor Mageblood Elixir", stats = { "manaRegen" }, itemLevel = 5 },
     { name = "Lesser Mageblood Elixir", stats = { "manaRegen" }, itemLevel = 25 },
-    { name = "Mageblood Elixir", stats = { "manaRegen" }, itemLevel = 50 },
+    { name = "Mageblood Elixir", stats = { "manaRegen" }, itemLevel = 50, buffId = 24363, buffName = "Mana Regeneration" },
     { name = "Greater Mageblood Elixir", stats = { "manaRegen" }, itemLevel = 55 },
     { name = "Troll's Blood Elixir", stats = { "healthRegen" }, itemLevel = 36 },
+    { name = "Major Troll's Blood Elixir", stats = { "healthRegen" }, itemLevel = 58 },
     { name = "Elixir of Wicked Regeneration", stats = { "healthRegen", "manaRegen" }, itemLevel = 55 },
     { name = "Flask of the Titans", flask = true },
-    { name = "Flask of Distilled Wisdom", flask = true },
-    { name = "Flask of Supreme Power", flask = true },
-    { name = "Flask of Chromatic Resistance", flask = true },
-    { name = "Flask of Petrification", flask = true },
+    { name = "Flask of Distilled Wisdom", flask = true, buffId = 17627, buffName = "Distilled Wisdom" },
+    { name = "Flask of Supreme Power", flask = true, buffId = 17628, buffName = "Supreme Power" },
+    { name = "Flask of Chromatic Resistance", flask = true, buffId = 17629, buffName = "Chromatic Resistance" },
+    { name = "Flask of Petrification", flask = true, buffId = 17624, buffName = "Petrification" },
     { name = "Flask of Natural Accuracy", flask = true },
     { name = "Flask of Natural Aggression", flask = true },
     { name = "Flask of Natural Precision", flask = true },
-    { name = "Flask of Natural Swiftness", flask = true },
+    { name = "Flask of Natural Swiftness", flask = true, buffId = 1293743 },
 }
 
 local STAT_CLASS_BUFFS = {
@@ -186,6 +222,7 @@ local trackedItemNames = {}
 local weaponFamilyByItemName = {}
 local scrollFamilyByItemName = {}
 local elixirByName = {}
+local elixirByBuffId, elixirByBuffName = {}, {}
 local familiarRecipesByScrollName = {}
 local familiarRecipesByAuraName = {}
 
@@ -200,15 +237,16 @@ for _, weaponFamily in ipairs(WEAPON_CONSUMABLE_FAMILIES) do
     end
 end
 for _, scrollFamily in ipairs(SCROLL_FAMILIES) do
-    scrollFamily.auraNames = {}
+    scrollFamily.ids = scrollFamily.buffIds
+    scrollFamily.names = scrollFamily.auraName and { scrollFamily.auraName } or nil
     for _, rankSuffix in ipairs(SCROLL_RANK_SUFFIXES) do
-        local rankName = scrollFamily.buffName .. rankSuffix
-        TrackItem(rankName, scrollFamilyByItemName, scrollFamily)
-        table.insert(scrollFamily.auraNames, rankName)
+        TrackItem(scrollFamily.buffName .. rankSuffix, scrollFamilyByItemName, scrollFamily)
     end
 end
 for _, elixir in ipairs(ELIXIRS) do
     TrackItem(elixir.name, elixirByName, elixir)
+    if elixir.buffId then elixirByBuffId[elixir.buffId] = elixir end
+    if elixir.buffName then elixirByBuffName[elixir.buffName] = elixir end
 end
 for _, familiarRecipe in ipairs(FAMILIAR_RECIPES) do
     TrackItem(familiarRecipe.scrollName, familiarRecipesByScrollName, familiarRecipe)
@@ -330,6 +368,16 @@ local function FamilyIsKnown(family)
         end
     end
     return not checkedAny
+end
+
+local function FamilyRoleActive(family)
+    if not family.role then return true end
+    if not UnitGroupRolesAssigned then return false end
+    local readable, matches = pcall(function()
+        local role = UnitGroupRolesAssigned("player")
+        return not (issecretvalue and issecretvalue(role) or false) and role == family.role
+    end)
+    return readable and matches == true
 end
 
 local function GetWeaponEnchantState()
@@ -595,11 +643,21 @@ CATEGORIES = {
         check = function(_, state)
             local missing = {}
             for _, family in ipairs(classFamilies) do
-                if FamilyIsKnown(family) and not FamilyMatch(family, state.auraIds, state.auraNames) then
+                if FamilyIsKnown(family) and FamilyRoleActive(family)
+                        and not FamilyMatch(family, state.auraIds, state.auraNames) then
                     table.insert(missing, family.label)
                 end
             end
             return #missing > 0 and table.concat(missing, "/") or nil
+        end,
+    },
+    {
+        id = "shadowprotection",
+        label = "Shadow Protection (Priest only)",
+        classes = { "PRIEST" },
+        check = function(_, state)
+            if not FamilyIsKnown(SHADOW_PROTECTION_FAMILY) then return nil end
+            return MissingFamily(SHADOW_PROTECTION_FAMILY, state) and "shadow protection" or nil
         end,
     },
     {
@@ -663,7 +721,7 @@ CATEGORIES = {
         needsBagScan = true,
         check = function(_, state)
             return BaggedNames(state, scrollFamilyByItemName, function(scrollFamily)
-                return FindActiveName(scrollFamily.auraNames, state.auraNames) == nil
+                return FamilyMatch(scrollFamily, state.auraIds, state.auraNames) == nil
                     and FindActiveName(scrollFamily.overrideNames, state.auraNames) == nil
             end)
         end,
@@ -678,17 +736,21 @@ CATEGORIES = {
             for stat, buffNames in pairs(STAT_CLASS_BUFFS) do
                 coveredByClassBuff[stat] = FindActiveName(buffNames, state.auraNames) ~= nil
             end
-            for auraName in pairs(state.auraNames) do
-                local active = elixirByName[auraName]
-                if active then
-                    if active.flask then
-                        flaskActive = true
-                    else
-                        for _, stat in ipairs(active.stats) do
-                            activeItemLevel[stat] = math.max(activeItemLevel[stat] or 0, active.itemLevel)
-                        end
+            local function NoteActive(active)
+                if not active then return end
+                if active.flask then
+                    flaskActive = true
+                else
+                    for _, stat in ipairs(active.stats) do
+                        activeItemLevel[stat] = math.max(activeItemLevel[stat] or 0, active.itemLevel)
                     end
                 end
+            end
+            for auraName in pairs(state.auraNames) do
+                NoteActive(elixirByName[auraName] or elixirByBuffName[auraName])
+            end
+            for spellId in pairs(state.auraIds) do
+                NoteActive(elixirByBuffId[spellId])
             end
             return BaggedNames(state, elixirByName, function(elixir)
                 if elixir.flask then return not flaskActive end
