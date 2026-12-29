@@ -12,7 +12,7 @@ enabled check fails:
 - no active tracking buff (hunters, miners, herbalists)
 - no poison on an equipped weapon (rogues, level 20+)
 - no campfire buff (one check covering every campfire aura seen on Forever)
-- no companion pet summoned while you own at least one pet in the Pet Journal; the reminder names up to two owned pets you could summon
+- no companion pet summoned while you own at least one summonable pet in the Pet Journal; it gets its own chat line naming one random summonable pet, picked from: {pet} wants out, {pet} is napping, {pet} scratches at the door, you smell {pet}, {pet} has made quite a mess, {pet} is missing, {pet} escaped, {pet} misses you, {pet} rustles, {pet} smells food
 - weapon stones, oils and mage imbue scrolls unused in your bags: sharpening stones only for bladed weapons, weightstones only for blunt weapons, imbue scrolls only for their target staff, dagger or sword, and only while the equipped weapon's unbuffed item level reaches the consumable's item level
 - scrolls unused in your bags (protection, spirit, agility, intellect, stamina, strength; their buffs are named Armor, Spirit, Agility, Intellect, Stamina, Strength), skipped while a scroll buff of that family or a stronger same-stat buff is active
 - familiar scrolls unused in your bags (mage only), skipped while a familiar of equal or higher Intellect is already summoned
