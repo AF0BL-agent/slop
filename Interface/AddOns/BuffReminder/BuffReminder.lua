@@ -6,7 +6,7 @@ local MAX_INTERVAL_MINUTES = 60
 local FIRST_CHECK_DELAY_SECONDS = 15
 local POLL_INTERVAL_SECONDS = 30
 local POISON_MIN_LEVEL = 20
-local MAX_BAGGED_ITEM_LABELS = 2
+local MAX_PIECE_LABELS = 2
 local MAX_BAGS = 5
 local INVENTORY_SLOT_MAIN_HAND = 16
 local INVENTORY_SLOT_OFF_HAND = 17
@@ -524,7 +524,7 @@ local function BaggedNames(state, entryByItemName, isWanted)
         if entry and not seen[entry] and isWanted(entry) then
             seen[entry] = true
             table.insert(names, baggedItem.name)
-            if #names >= MAX_BAGGED_ITEM_LABELS then break end
+            if #names >= MAX_PIECE_LABELS then break end
         end
     end
     return #names > 0 and table.concat(names, "/") or nil
@@ -551,6 +551,52 @@ end
 
 local function MissingFamily(family, state)
     return FamilyMatch(family, state.auraIds, state.auraNames) == nil
+end
+
+local function UsableName(value)
+    local secretReadable, isSecret = pcall(issecretvalue, value)
+    if secretReadable and isSecret then return nil end
+    if type(value) == "string" and value ~= "" then return value end
+    return nil
+end
+
+local function ReadPetName(petInfo)
+    if type(petInfo) ~= "table" then return nil end
+    local nameReadable, petName = pcall(function() return petInfo.name end)
+    if not nameReadable then return nil end
+    local usableName = UsableName(petName)
+    if usableName then return usableName end
+    local customReadable, customName = pcall(function() return petInfo.customName end)
+    if not customReadable then return nil end
+    return UsableName(customName)
+end
+
+local function MissingCompanionPetPiece()
+    if not (C_PetJournal and C_PetJournal.GetOwnedPetIDs and C_PetJournal.IsCurrentlySummoned) then return nil end
+    local ownedReadable, ownedPetIDs = pcall(C_PetJournal.GetOwnedPetIDs)
+    if not ownedReadable or type(ownedPetIDs) ~= "table" then return nil end
+    local countReadable, ownedCount = pcall(function() return #ownedPetIDs end)
+    if not countReadable or type(ownedCount) ~= "number" or ownedCount == 0 then return nil end
+    local summonedReadable, petSummoned = pcall(function()
+        for _, petID in ipairs(ownedPetIDs) do
+            if C_PetJournal.IsCurrentlySummoned(petID) then return true end
+        end
+        return false
+    end)
+    if not summonedReadable or petSummoned then return nil end
+    local petNames, seenPetNames = {}, {}
+    for _, petID in ipairs(ownedPetIDs) do
+        local infoReadable, petInfo = pcall(C_PetJournal.GetPetInfoTableByPetID, petID)
+        if infoReadable then
+            local petName = ReadPetName(petInfo)
+            if petName and not seenPetNames[petName] then
+                seenPetNames[petName] = true
+                table.insert(petNames, petName)
+                if #petNames >= MAX_PIECE_LABELS then break end
+            end
+        end
+    end
+    return #petNames > 0 and table.concat(petNames, "/") or "companion pet"
 end
 
 local function MissingLabels(state)
@@ -707,7 +753,7 @@ CATEGORIES = {
                         if not seen[itemName] then
                             seen[itemName] = true
                             table.insert(names, itemName)
-                            if #names >= MAX_BAGGED_ITEM_LABELS then break end
+                            if #names >= MAX_PIECE_LABELS then break end
                         end
                     end
                 end
@@ -768,6 +814,13 @@ CATEGORIES = {
         label = "Campfire buffs",
         check = function(_, state)
             return MissingFamily(CAMPFIRE_AURA_FAMILY, state) and "campfire" or nil
+        end,
+    },
+    {
+        id = "companionpet",
+        label = "Companion pet",
+        check = function()
+            return MissingCompanionPetPiece()
         end,
     },
     {
