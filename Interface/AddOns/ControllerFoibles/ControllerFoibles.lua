@@ -6,6 +6,8 @@ local RUN_VALUE = "0"
 local DEFAULT_TANK_VALUE = "1"
 local MIN_STEERING_SPEED = 0.1
 local MAX_STEERING_SPEED = 2
+local MIN_RESTORE_DELAY = 0
+local MAX_RESTORE_DELAY = 1
 local WAND_SPELL_ID = 5019
 local AUTO_SHOT_SPELL_ID = 75
 local TICK_SECONDS = 0.1
@@ -24,6 +26,8 @@ local RUN_DESCRIPTION = "Never drop to walking speed while steering. Off leaves 
 local SPEED_DESCRIPTION = "Turn rate used to steer while auto running."
 local WAND_DESCRIPTION = "Steer while a wand is firing, like while auto running. Off leaves stock strafing."
 local SHOT_DESCRIPTION = "Steer while the hunter's auto shot is firing, like while auto running. Off leaves stock strafing."
+local RESTORE_LABEL = "strafe restore delay"
+local RESTORE_DESCRIPTION = "Seconds steering lingers after auto run or shooting ends, before stock strafing returns."
 
 local db
 local active = false
@@ -55,6 +59,14 @@ local function TankTurnValue()
         return DEFAULT_TANK_VALUE
     end
     return tostring(speed)
+end
+
+local function ExitTicks()
+    local delay = db.restoreDelay
+    if type(delay) ~= "number" or delay < MIN_RESTORE_DELAY or delay > MAX_RESTORE_DELAY then
+        return EXIT_TICKS
+    end
+    return math.floor(delay / TICK_SECONDS + 0.5)
 end
 
 local function SyncCVars(allowCombat)
@@ -170,7 +182,7 @@ local function OnTick()
             exitT = 0
         else
             exitT = exitT + 1
-            if exitT >= EXIT_TICKS then active = false end
+            if exitT >= ExitTicks() then active = false end
         end
     elseif running then
         enterT = enterT + 1
@@ -204,6 +216,7 @@ local function BuildSettings()
     local speedSetting = Register("steeringSpeed", type(1), SPEED_LABEL, 1)
     local wandSetting = Register("wandTurning", type(true), WAND_LABEL, false)
     local shotSetting = Register("autoShotTurning", type(true), SHOT_LABEL, false)
+    local restoreSetting = Register("restoreDelay", type(1), RESTORE_LABEL, EXIT_TICKS * TICK_SECONDS)
 
     local createDropdown = Settings.CreateDropdown or Settings.CreateDropDown
     if modeSetting and createDropdown and Settings.CreateControlTextContainer then
@@ -230,13 +243,16 @@ local function BuildSettings()
     AddCheckbox(runSetting, RUN_DESCRIPTION)
     AddCheckbox(wandSetting, WAND_DESCRIPTION)
     AddCheckbox(shotSetting, SHOT_DESCRIPTION)
-    if speedSetting and Settings.CreateSliderOptions and Settings.CreateSlider then
-        local optionsCreated, sliderOptions = pcall(Settings.CreateSliderOptions,
-            MIN_STEERING_SPEED, MAX_STEERING_SPEED, 0.1)
-        if optionsCreated and sliderOptions then
-            pcall(Settings.CreateSlider, category, speedSetting, sliderOptions, SPEED_DESCRIPTION)
+    local function AddSlider(setting, min, max, step, description)
+        if setting and Settings.CreateSliderOptions and Settings.CreateSlider then
+            local optionsCreated, sliderOptions = pcall(Settings.CreateSliderOptions, min, max, step)
+            if optionsCreated and sliderOptions then
+                pcall(Settings.CreateSlider, category, setting, sliderOptions, description)
+            end
         end
     end
+    AddSlider(speedSetting, MIN_STEERING_SPEED, MAX_STEERING_SPEED, 0.1, SPEED_DESCRIPTION)
+    AddSlider(restoreSetting, MIN_RESTORE_DELAY, MAX_RESTORE_DELAY, 0.1, RESTORE_DESCRIPTION)
     pcall(Settings.RegisterAddOnCategory, category)
 end
 
