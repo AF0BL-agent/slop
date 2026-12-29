@@ -6,6 +6,8 @@ local RUN_VALUE = "0"
 local DEFAULT_TANK_VALUE = "1"
 local MIN_STEERING_SPEED = 0.1
 local MAX_STEERING_SPEED = 2
+local WAND_SPELL_ID = 5019
+local AUTO_SHOT_SPELL_ID = 75
 local TICK_SECONDS = 0.1
 local ENTER_TICKS = 3
 local EXIT_TICKS = 3
@@ -15,9 +17,13 @@ local DEFAULT_MODE = "strafes"
 local ROW_LABEL = "left stick left/right while auto running"
 local RUN_LABEL = "run speed while steering"
 local SPEED_LABEL = "steering speed"
+local WAND_LABEL = "turn while shooting a wand"
+local SHOT_LABEL = "turn while hunter auto shot is firing"
 local DROPDOWN_DESCRIPTION = "strafes is stock behavior. turns steers left/right like the arrow keys while auto running; a firm backward push still stops, a firm forward push still ends auto run."
 local RUN_DESCRIPTION = "Never drop to walking speed while steering. Off leaves the stock run and walk threshold."
 local SPEED_DESCRIPTION = "Turn rate used to steer while auto running."
+local WAND_DESCRIPTION = "Steer while a wand is firing, like while auto running. Off leaves stock strafing."
+local SHOT_DESCRIPTION = "Steer while the hunter's auto shot is firing, like while auto running. Off leaves stock strafing."
 
 local db
 local active = false
@@ -51,8 +57,8 @@ local function TankTurnValue()
     return tostring(speed)
 end
 
-local function SyncCVars()
-    if not db or UnitAffectingCombat("player") then return end
+local function SyncCVars(allowCombat)
+    if not db or (UnitAffectingCombat("player") and not allowCombat) then return end
     local overrides
     if active then
         overrides = { [TANK_CVAR] = TankTurnValue() }
@@ -107,13 +113,26 @@ local function AutorunFlag()
     return nil
 end
 
+local function CastingFlag(spellID)
+    local ok, value = pcall(IsCurrentSpell, spellID)
+    if not ok or value == nil then return false end
+    if issecretvalue and issecretvalue(value) then return false end
+    return value == true or value == 1
+end
+
+local function ShootingNow()
+    if not db then return false end
+    if db.wandTurning == true and CastingFlag(WAND_SPELL_ID) then return true end
+    if db.autoShotTurning == true and CastingFlag(AUTO_SHOT_SPELL_ID) then return true end
+    return false
+end
+
 local function OnTick()
     if not db then return end
     if UnitAffectingCombat("player") then
         enterT, exitT = 0, 0
-        if active then
+        if active and (db.mode ~= "turns" or not ShootingNow()) then
             active = false
-            RestoreSaved()
         end
         return
     end
@@ -135,9 +154,12 @@ local function OnTick()
     local pushedVertical = math.abs(y) > DEADZONE
     local released = x * x + y * y <= DEADZONE * DEADZONE
     local flag = AutorunFlag()
+    local shooting = ShootingNow()
     local running
     if flag ~= nil then
-        running = flag and not UnitOnTaxi("player")
+        running = (flag or shooting) and not UnitOnTaxi("player")
+    elseif shooting then
+        running = not UnitOnTaxi("player")
     elseif active then
         running = moving and not pushedVertical
     else
@@ -152,7 +174,7 @@ local function OnTick()
         end
     elseif running then
         enterT = enterT + 1
-        if enterT >= (flag ~= nil and 1 or ENTER_TICKS) then
+        if enterT >= ((flag ~= nil or shooting) and 1 or ENTER_TICKS) then
             active = true
             enterT = 0
         end
@@ -180,6 +202,8 @@ local function BuildSettings()
     local modeSetting = Register("mode", type(DEFAULT_MODE), ROW_LABEL, DEFAULT_MODE)
     local runSetting = Register("runSpeedSteering", type(true), RUN_LABEL, true)
     local speedSetting = Register("steeringSpeed", type(1), SPEED_LABEL, 1)
+    local wandSetting = Register("wandTurning", type(true), WAND_LABEL, false)
+    local shotSetting = Register("autoShotTurning", type(true), SHOT_LABEL, false)
 
     local createDropdown = Settings.CreateDropdown or Settings.CreateDropDown
     if modeSetting and createDropdown and Settings.CreateControlTextContainer then
@@ -198,9 +222,14 @@ local function BuildSettings()
             end
         end
     end
-    if runSetting and Settings.CreateCheckbox then
-        pcall(Settings.CreateCheckbox, category, runSetting, RUN_DESCRIPTION)
+    local function AddCheckbox(setting, description)
+        if setting and Settings.CreateCheckbox then
+            pcall(Settings.CreateCheckbox, category, setting, description)
+        end
     end
+    AddCheckbox(runSetting, RUN_DESCRIPTION)
+    AddCheckbox(wandSetting, WAND_DESCRIPTION)
+    AddCheckbox(shotSetting, SHOT_DESCRIPTION)
     if speedSetting and Settings.CreateSliderOptions and Settings.CreateSlider then
         local optionsCreated, sliderOptions = pcall(Settings.CreateSliderOptions,
             MIN_STEERING_SPEED, MAX_STEERING_SPEED, 0.1)
@@ -227,9 +256,12 @@ f:SetScript("OnEvent", function(_, event, arg1)
         C_Timer.NewTicker(TICK_SECONDS, OnTick)
     elseif event == "PLAYER_REGEN_DISABLED" then
         enterT, exitT = 0, 0
-        if active then
+        if active and (db.mode ~= "turns" or not ShootingNow()) then
             active = false
             RestoreSaved()
+        elseif not active and db and db.mode == "turns" and ShootingNow() then
+            active = true
+            SyncCVars(true)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         RestoreSaved()
