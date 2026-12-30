@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: GrindWhere
-## Notes: Check which mobs to grind for reputation, cloth or pets
+## Notes: Check which mobs to grind for reputation, cloth, pets, Darkmoon items, cooking or patterns
 ## Author: AF0BL-agent
-## Version: 1.1.0
+## Version: 1.2.0
 ## SavedVariables: GrindWhereDB
 GrindWhere.lua
