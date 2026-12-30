@@ -658,12 +658,15 @@ local function MaybeRemind()
     if #labels == 0 and #ownLineLabels == 0 then return end
     if lastReminderAt and GetTime() - lastReminderAt < GetInterval() * 60 then return end
     lastReminderAt = GetTime()
+    local reminderLine = nil
     if #labels > 0 then
-        ChatMessage("You're missing " .. table.concat(labels, " + "), 1.0, 0.6, 0.15)
+        reminderLine = "You're missing " .. table.concat(labels, " + ")
     end
-    for _, ownLineLabel in ipairs(ownLineLabels) do
-        ChatMessage(ownLineLabel, 1.0, 0.6, 0.15)
+    if #ownLineLabels > 0 then
+        local ownLineSentences = table.concat(ownLineLabels, " ")
+        reminderLine = reminderLine and (reminderLine .. ". " .. ownLineSentences) or ownLineSentences
     end
+    ChatMessage(reminderLine, 1.0, 0.6, 0.15)
 end
 
 local settingsCategory

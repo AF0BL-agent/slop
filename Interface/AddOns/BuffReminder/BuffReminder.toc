@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Buff Reminder
 ## Notes: Chat reminders for missing buffs, companion pets and unused consumables
-## Version: 1.5.1
+## Version: 1.5.2
 ## License: All rights reserved
 ## SavedVariables: BuffReminderDB
 BuffReminder.lua
