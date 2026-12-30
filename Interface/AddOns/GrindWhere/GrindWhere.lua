@@ -70,7 +70,7 @@ local CookingLabels = {
     spirit = "Cooking: spirit",
     stamina = "Cooking: stamina",
     spellpower = "Cooking: spellpower",
-    attackpower = "Cooking: attack power",
+    attackpower = "Cooking: attack power (only fishing)",
     healingpower = "Cooking: healing power",
     strength = "Cooking: strength",
     agility = "Cooking: agility",
@@ -226,6 +226,14 @@ local function EnsureDB()
     end
 end
 
+local function LockCheckbox(checkboxInitializer)
+    if checkboxInitializer and checkboxInitializer.AddModifyPredicate then
+        pcall(checkboxInitializer.AddModifyPredicate, checkboxInitializer, function()
+            return false
+        end)
+    end
+end
+
 local settingsCategory
 
 local function RegisterSettings()
@@ -241,7 +249,7 @@ local function RegisterSettings()
     settingsCategory = category
     local sections = {
         { variablePrefix = "GrindWhere.categories.", keys = CategoryKeys, defaults = CategoryDefaults, labels = CategoryLabels, dbTable = GrindWhereDB.categories },
-        { variablePrefix = "GrindWhere.cooking.", keys = CookingKeys, defaults = CookingDefaults, labels = CookingLabels, dbTable = GrindWhereDB.cooking },
+        { variablePrefix = "GrindWhere.cooking.", keys = CookingKeys, defaults = CookingDefaults, labels = CookingLabels, dbTable = GrindWhereDB.cooking, lockedKeys = { attackpower = true } },
         { variablePrefix = "GrindWhere.patterns.", keys = PatternKeys, defaults = PatternDefaults, labels = PatternLabels, dbTable = GrindWhereDB.patterns },
     }
     for _, section in ipairs(sections) do
@@ -250,7 +258,10 @@ local function RegisterSettings()
                 section.variablePrefix .. key, key,
                 section.dbTable, type(true), section.labels[key], section.defaults[key])
             if created and categorySetting then
-                pcall(Settings.CreateCheckbox, category, categorySetting)
+                local checkboxCreated, checkboxInitializer = pcall(Settings.CreateCheckbox, category, categorySetting)
+                if checkboxCreated and checkboxInitializer and section.lockedKeys and section.lockedKeys[key] then
+                    LockCheckbox(checkboxInitializer)
+                end
             end
         end
     end
